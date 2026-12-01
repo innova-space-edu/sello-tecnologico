@@ -1,3 +1,4 @@
+import { pilotAllows, pilotConfigured } from '@/lib/innova-storage/pilot-scope'
 // Disabled until the real upload gateway and publication transaction are verified.
 import { createServerSupabaseClient } from '@/lib/supabase-server'
 import { getAccountStatus } from '@/lib/family-consent/account-status'
@@ -33,6 +34,7 @@ async function boundedJson(request:Request) {
 export async function POST(request:Request) {
   // Preview-only; separate secret, never NEXT_PUBLIC or shared with read tickets.
   if(process.env.VERCEL_ENV!=='preview'||process.env.VERCEL_GIT_COMMIT_REF!=='feat/crealab-dell-only-storage'||process.env.INNOVA_DELL_UPLOAD_GRANT_ENABLED!=='true') return reply(404,{error:'No disponible'})
+  if(!pilotConfigured(process.env))return reply(404,{error:'Piloto no configurado'})
   const key=process.env.INNOVA_DELL_UPLOAD_GRANT_KEY||''
   if(!/^[a-f0-9]{64}$/.test(key))return reply(503,{error:'Servicio no configurado'})
   if(request.headers.get('origin')!==new URL(request.url).origin)return reply(403,{error:'Origen no autorizado'})
@@ -43,6 +45,8 @@ export async function POST(request:Request) {
     const db=await createServerSupabaseClient()
     const {data:{user},error}=await db.auth.getUser()
     if(error||!user)return reply(401,{error:'Inicia sesión'})
+    if(intent.operation!=='create')return reply(409,{error:'El reemplazo aún no está disponible'})
+    if(!pilotAllows(process.env,user.id,intent.project_id))return reply(404,{error:'No disponible'})
     const account=await getAccountStatus(user)
     const allowed=await authorizeIntent(intent,{uid:user.id,role:account.role,blocked:account.blocked,next:account.next},{
       canEditProject:async(id,uid)=>{
