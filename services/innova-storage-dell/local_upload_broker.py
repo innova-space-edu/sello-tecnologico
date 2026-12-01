@@ -21,7 +21,9 @@ def read_body(conn,size):
     while offset<size:
         remaining=deadline-time.monotonic()
         if remaining<=0:raise TimeoutError()
-        conn.settimeout(min(5,remaining))
+        # HTTP validates and buffers up to 30 s before forwarding the body.
+        # The private broker still enforces a 35 s absolute deadline.
+        conn.settimeout(remaining)
         n=conn.recv_into(view[offset:],min(65536,size-offset))
         if not n:raise EOFError()
         offset+=n
