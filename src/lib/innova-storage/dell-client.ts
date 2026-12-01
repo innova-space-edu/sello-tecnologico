@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase'
+import { localMediaUrl } from '@/lib/innova-storage/local-pilot'
 
 export type AuthorizedR2Download = {
   url: string
@@ -29,11 +30,18 @@ export async function authorizeDellEvidenceDownload(evidenceId: string): Promise
   const data: unknown = await response.json()
   if (!data || typeof data !== 'object') throw new Error('Respuesta inválida')
   const entry = data as Partial<AuthorizedR2Download>
-  if (typeof entry.url !== 'string' || entry.expires_in !== 60 ||
+  if (typeof entry.url !== 'string' || ![60, 300].includes(Number(entry.expires_in)) ||
       !Number.isSafeInteger(entry.size_bytes) || Number(entry.size_bytes) <= 0 ||
       Number(entry.size_bytes) > 100000000 || typeof entry.mime_type !== 'string') {
     throw new Error('Respuesta inválida')
   }
+  if (entry.expires_in === 300) {
+    if (!localMediaUrl(evidenceId, entry.url) || !['video/mp4','video/quicktime','video/webm'].includes(entry.mime_type)) {
+      throw new Error('Destino Dell inesperado')
+    }
+    return entry as AuthorizedR2Download
+  }
+  if (entry.expires_in !== 60) throw new Error('Vencimiento inválido')
   const signed = new URL(entry.url)
   if (signed.protocol !== 'https:' || signed.hostname !== '84ed45de70a021c365e93b960c406d48.r2.cloudflarestorage.com' || signed.username || signed.password || signed.port || !signed.pathname.startsWith('/innova-crealab/evidencias/')) {
     throw new Error('Destino inesperado')
