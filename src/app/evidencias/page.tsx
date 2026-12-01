@@ -98,8 +98,15 @@ function usuarioEmailDe(ev: any): string {
   return String(ev.profiles?.email ?? '').trim()
 }
 
+function evidenciaMigrada(id: string): boolean {
+  return process.env.NEXT_PUBLIC_INNOVA_STORAGE_DELL_ENABLED === 'true' &&
+    [process.env.NEXT_PUBLIC_INNOVA_STORAGE_DELL_PILOT_EVIDENCE_ID || '',
+      ...(process.env.NEXT_PUBLIC_INNOVA_STORAGE_DELL_EVIDENCE_IDS || '').split(',')]
+      .some(value => value.trim() === id)
+}
+
 function esImagen(ev: any): boolean {
-  return Boolean(ev.file_url) && (ev.file_type?.startsWith('image/') || ev.type === 'foto')
+  return !evidenciaMigrada(ev.id) && Boolean(ev.file_url) && (ev.file_type?.startsWith('image/') || ev.type === 'foto')
 }
 
 function rankNivel(nivel: string): number {
@@ -306,9 +313,9 @@ export default function EvidenciasPage() {
 
   const eliminar = async (ev: any) => {
     if (!confirm(`¿Eliminar la evidencia "${ev.title}"?`)) return
-    const { error } = await supabase.from('evidences').delete().eq('id', ev.id)
-    if (error) {
-      alert(`No se pudo eliminar la evidencia: ${error.message}`)
+    const { error, data } = await supabase.from('evidences').delete().eq('id', ev.id).select('id')
+    if (error || !data?.length) {
+      alert('No se pudo confirmar la eliminación de la evidencia.')
       return
     }
     await cargarEvidencias(rol, userId)
@@ -354,7 +361,9 @@ export default function EvidenciasPage() {
 
           <div className="flex gap-1 shrink-0">
             <Link href={`/evidencias/${ev.id}`} title="Ver" className="p-2 rounded-lg text-blue-700 hover:bg-blue-50">👁️</Link>
-            {ev.file_url && <a href={ev.file_url} target="_blank" rel="noopener noreferrer" title="Abrir archivo" className="p-2 rounded-lg text-emerald-700 hover:bg-emerald-50">⬇️</a>}
+            {ev.file_url && (evidenciaMigrada(ev.id)
+              ? <Link href={`/evidencias/${ev.id}`} title="Abrir archivo privado" className="p-2 rounded-lg text-emerald-700 hover:bg-emerald-50">⬇️</Link>
+              : <a href={ev.file_url} target="_blank" rel="noopener noreferrer" title="Abrir archivo" className="p-2 rounded-lg text-emerald-700 hover:bg-emerald-50">⬇️</a>)}
             {(ev.created_by === userId || !esEstudiante) && <Link href={`/evidencias/${ev.id}/editar`} title="Editar" className="p-2 rounded-lg text-slate-600 hover:bg-slate-100">✏️</Link>}
             {(ev.created_by === userId || !esEstudiante) && <button onClick={() => eliminar(ev)} title="Eliminar" className="p-2 rounded-lg text-red-600 hover:bg-red-50">🗑️</button>}
           </div>
