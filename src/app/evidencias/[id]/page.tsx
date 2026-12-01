@@ -1,6 +1,8 @@
 'use client'
 import { createClient } from '@/lib/supabase'
 import { authorizeDellEvidenceDownload } from '@/lib/innova-storage/dell-client'
+import { isLocalReference } from '@/lib/innova-storage/local-v1-client'
+import LocalEvidenceFile from '@/components/LocalEvidenceFile'
 import Sidebar from '@/components/Sidebar'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
@@ -248,7 +250,7 @@ export default function EvidenciaDetallePage() {
             </div>
 
             {/* ── Visor de archivo ── */}
-            {ev.file_url && (
+            {ev.file_url && (isLocalReference(ev.file_url) ? <LocalEvidenceFile key={ev.id + ':' + ev.file_url} evidence={ev} /> : (
               <div className="bg-white rounded-xl shadow-sm overflow-hidden">
                 <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
                   <h2 className="font-semibold text-blue-900">📁 Archivo adjunto</h2>
@@ -352,7 +354,7 @@ export default function EvidenciaDetallePage() {
                   )}
                 </div>
               </div>
-            )}
+            ))}
 
             {/* Link de Drive */}
             {ev.drive_url && (
