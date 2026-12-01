@@ -2,11 +2,14 @@
 Staging only: bind loopback, no upload/delete, no public activation or secrets in URLs.
 """
 import re
+import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from local_read_auth import Denied, media_type, JWT
 
 ROUTE=re.compile(r'/v1/evidences/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/content')
+TICKET_ROUTE=re.compile(r'/v1/evidences/([0-9a-f-]{36})/ticket')
+MEDIA_ROUTE=re.compile(r'/v1/evidences/([0-9a-f-]{36})/media/([A-Za-z0-9_-]{43})')
 MAX=100_000_000
 
 def parse_range(value,size):
@@ -49,7 +52,7 @@ class BoundedServer(ThreadingHTTPServer):
         # Never emit request headers, token, path, or exception text.
         pass
 
-def make_handler(authorize,read,origins=(),transfers=2):
+def make_handler(authorize,read,origins=(),transfers=2,tickets=None,authorize_metadata=None):
     slots=threading.BoundedSemaphore(transfers)
     origins=frozenset(origins)
     class Handler(BaseHTTPRequestHandler):
@@ -73,30 +76,64 @@ def make_handler(authorize,read,origins=(),transfers=2):
             for k,v in headers:self.send_header(k,v)
             self.end_headers()
         def do_OPTIONS(self):
-            if not ROUTE.fullmatch(self.path) or self.headers.get('Origin') not in origins:
+            route=ROUTE.fullmatch(self.path) or (tickets is not None and (TICKET_ROUTE.fullmatch(self.path) or MEDIA_ROUTE.fullmatch(self.path)))
+            if not route or self.headers.get('Origin') not in origins:
                 self.reply(403);return
-            if self.headers.get('Access-Control-Request-Method') not in ('GET','HEAD'):
+            methods=('POST',) if TICKET_ROUTE.fullmatch(self.path) else ('GET','HEAD')
+            if self.headers.get('Access-Control-Request-Method') not in methods:
                 self.reply(405);return
-            self.reply(204,headers=(('Access-Control-Allow-Methods','GET, HEAD'),('Access-Control-Allow-Headers','Authorization, Range'),('Access-Control-Max-Age','300')))
+            self.reply(204,headers=(('Access-Control-Allow-Methods',', '.join(methods)),('Access-Control-Allow-Headers','Authorization, Range'),('Access-Control-Max-Age','300')))
         def do_GET(self):self.serve(False)
         def do_HEAD(self):self.serve(True)
-        def do_POST(self):self.reply(405)
-        do_PUT=do_DELETE=do_PATCH=do_POST
+        def bearer(self):
+            values=self.headers.get_all('Authorization',[])
+            if len(values)!=1 or not values[0].startswith('Bearer ') or not 20<=len(values[0][7:])<=8192 or not JWT.fullmatch(values[0][7:]):
+                raise Denied(401)
+            return values[0][7:]
+        def do_POST(self):
+            route=TICKET_ROUTE.fullmatch(self.path)
+            if tickets is None or authorize_metadata is None or not route:
+                self.reply(405);return
+            if self.headers.get('Origin') and self.headers.get('Origin') not in origins:
+                self.reply(403);return
+            if self.headers.get('Transfer-Encoding') or any(v!='0' for v in self.headers.get_all('Content-Length',[])):
+                self.reply(400);return
+            if not slots.acquire(False):
+                self.reply(429,headers=(('Retry-After','5'),));return
+            try:
+                token=self.bearer()
+                ref=authorize_metadata(route[1],token)
+                size=ref['size']
+                if type(size) is not int or not 0<size<=MAX:raise Denied(404)
+                cap=tickets.issue(route[1],token)
+                body=json.dumps({'path':'/v1/evidences/'+route[1]+'/media/'+cap,'expires_in':tickets.ttl,'size_bytes':size,'mime_type':media_type(ref['mime'])}).encode()
+            except Denied as exc:
+                self.reply(exc.status if exc.status in (401,403,404,429,503) else 503);return
+            except Exception:
+                self.reply(503);return
+            finally:slots.release()
+            self.reply(200,len(body),(('Content-Type','application/json'),))
+            try:self.wfile.write(body)
+            except OSError:pass
+        def do_PUT(self):self.reply(405)
+        do_DELETE=do_PATCH=do_PUT
         def serve(self,head):
             if self.headers.get('Origin') and self.headers.get('Origin') not in origins:
                 self.reply(403);return
             if self.headers.get('Transfer-Encoding') or any(v!='0' for v in self.headers.get_all('Content-Length',[])):
                 self.reply(400);return
-            route=ROUTE.fullmatch(self.path)
+            media=MEDIA_ROUTE.fullmatch(self.path) if tickets is not None else None
+            route=ROUTE.fullmatch(self.path) or media
             if not route:self.reply(404);return
-            values=self.headers.get_all('Authorization',[])
-            if len(values)!=1 or not values[0].startswith('Bearer ') or not 20<=len(values[0][7:])<=8192 or not JWT.fullmatch(values[0][7:]):
-                self.reply(401);return
+            try:
+                token=tickets.redeem(route[1],route[2]) if media else self.bearer()
+            except Denied as exc:
+                self.reply(exc.status);return
             if not slots.acquire(False):
                 self.reply(429,headers=(('Retry-After','5'),));return
             try:
                 try:
-                    ref=authorize(route[1],values[0][7:])
+                    ref=authorize(route[1],token)
                     size=ref['size']
                     if type(size) is not int or not 0<size<=MAX:raise Denied(404)
                     ranges=self.headers.get_all('Range',[])
