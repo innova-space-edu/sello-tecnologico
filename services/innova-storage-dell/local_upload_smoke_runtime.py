@@ -3,7 +3,7 @@ import argparse
 import base64
 import hashlib
 import hmac
-import http.client
+from http.client import HTTPConnection
 import json
 import os
 import pwd
@@ -78,7 +78,7 @@ def issue(d,data,actor,project,resource,upload=None):
 def post(data,grant=None):
     headers={'Content-Type':'application/octet-stream'}
     if grant:headers['Authorization']='Bearer '+grant
-    conn=http.client.HTTPConnection('127.0.0.1',PORT,timeout=200)
+    conn=HTTPConnection('127.0.0.1',PORT,timeout=200)
     try:
         conn.request('POST','/v1/uploads',data,headers)
         r=conn.getresponse();raw=r.read(16385)
@@ -138,4 +138,11 @@ if __name__=='__main__':
     try:{'broker':broker,'http':http,'smoke':smoke}[a.mode](root)
     except Exception as e:
         print('FAIL: '+type(e).__name__,flush=True)
+        import traceback
+        for frame in traceback.extract_tb(e.__traceback__):
+            print(
+                f"DIAGNOSTICO: {Path(frame.filename).name}:"
+                f"{frame.lineno} en {frame.name}",
+                flush=True
+            )
         raise SystemExit(1)
