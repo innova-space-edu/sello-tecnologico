@@ -1,4 +1,5 @@
 // Authorization only. File bytes never pass through Vercel.
+import { LOCAL_DISK_GATEWAY, LOCAL_DISK_IDS, localMediaPath } from '@/lib/innova-storage/local-pilot'
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 const GATEWAY = 'https://storage-api.innova-space-edu.cl'
@@ -17,6 +18,20 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (request.body || request.headers.get('transfer-encoding') || Number(request.headers.get('content-length') || 0) !== 0)
     return reply(413, { error: 'Cuerpo no permitido' })
   try {
+    if (process.env.INNOVA_STORAGE_LOCAL_PILOT_ENABLED === 'true' && LOCAL_DISK_IDS.has(id)) {
+      // Only the short-lived capability crosses Vercel, never the file bytes.
+      const upstream = await fetch(LOCAL_DISK_GATEWAY + '/v1/evidences/' + id + '/ticket', {
+        method: 'POST', headers: { Authorization: auth }, cache: 'no-store',
+        redirect: 'error', signal: AbortSignal.timeout(20000),
+      })
+      if (!upstream.ok) return reply([401,403,404,429].includes(upstream.status) ? upstream.status : 503, { error: 'Archivo Dell no disponible' })
+      const data = await upstream.json()
+      if (!data || !localMediaPath(id, data.path) || data.expires_in !== 300 ||
+          !Number.isSafeInteger(data.size_bytes) || data.size_bytes <= 0 ||
+          data.size_bytes > 100000000 || !['video/mp4','video/quicktime','video/webm'].includes(data.mime_type))
+        return reply(502, { error: 'Respuesta Dell inválida' })
+      return reply(200, { url: LOCAL_DISK_GATEWAY + data.path, expires_in: 300, size_bytes: data.size_bytes, mime_type: data.mime_type })
+    }
     // Fixed host, no redirects, no caller-controlled URL, no service role key.
     // Dell validates the JWT, profile, evidence RLS, trusted registry and quota.
     const upstream = await fetch(GATEWAY + '/v1/evidences/' + id + '/authorize', {
