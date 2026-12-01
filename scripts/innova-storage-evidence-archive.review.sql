@@ -61,6 +61,16 @@ drop trigger if exists innova_archive_evidence_before_change on public.evidences
 create trigger innova_archive_evidence_before_change
   before delete or update of file_url,file_type,file_size,file_name
   on public.evidences for each row execute function private.innova_archive_evidence();
+-- Prevent client-side physical deletion/overwriting before the Dell backup can run.
+-- New uploads may use new object keys; migration jobs use service_role via Storage API.
+drop policy if exists "innova_evidence_keep_bytes_delete" on storage.objects;
+create policy "innova_evidence_keep_bytes_delete" on storage.objects
+  as restrictive for delete to anon, authenticated
+  using (bucket_id <> 'evidencias');
+drop policy if exists "innova_evidence_keep_bytes_update" on storage.objects;
+create policy "innova_evidence_keep_bytes_update" on storage.objects
+  as restrictive for update to anon, authenticated
+  using (bucket_id <> 'evidencias') with check (bucket_id <> 'evidencias');
 commit;
 -- Rollback only removes trigger/policy. Preserve archive and backup copies.
 -- Retention and restore process must be approved and tested separately.
