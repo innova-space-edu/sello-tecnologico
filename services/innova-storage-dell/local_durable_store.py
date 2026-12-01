@@ -123,7 +123,7 @@ class DurableStore:
             self.write_once(br,ref_cipher)
             self.write_once(ar,ref_cipher)
             return dict(meta)
-    def get(self,upload_id,actor_id,resource_id,bucket,expected_sha):
+    def get(self,upload_id,actor_id,resource_id,bucket,expected_sha,*,expected_meta=None):
         # The caller must authorize the resource before invoking this method.
         check_id(upload_id);check_id(actor_id);check_id(resource_id)
         if bucket not in BUCKETS or not isinstance(expected_sha,str) or not SHA.fullmatch(expected_sha):raise ValueError('invalid reference')
@@ -131,6 +131,12 @@ class DurableStore:
             meta,blob=self.stored_ref(self.active/'refs'/(upload_id+'.json.gpg'))
             if any(meta.get(k)!=v for k,v in {'version':1,'upload_id':upload_id,'actor_id':actor_id,'resource_id':resource_id,'bucket':bucket,'sha256':expected_sha}.items()):
                 raise LookupError('reference mismatch')
+            # Cross-check the independently authorized immutable publication ledger.
+            if expected_meta is not None:
+                if type(expected_meta) is not dict or set(expected_meta)!={'size','mime','filename','encrypted_sha256'}:
+                    raise ValueError('invalid expected metadata')
+                if any(meta.get(k)!=v for k,v in expected_meta.items()):
+                    raise LookupError('publication metadata mismatch')
             size=meta.get('size')
             if type(size) is not int or not 0<size<=MAX:raise RuntimeError('invalid size')
             encrypted=read_file(self.active/'objects'/(expected_sha+'.gpg'),MAX+2_000_000)
