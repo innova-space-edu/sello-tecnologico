@@ -6,6 +6,32 @@ const GATEWAY = 'https://storage-api.innova-space-edu.cl'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const headers = { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' }
 const reply = (status: number, data: object) => Response.json(data, { status, headers })
+// Next.js may expose an empty ReadableStream even for a bodyless POST.
+async function hasEmptyBody(request: Request): Promise<boolean> {
+  const length = request.headers.get('content-length')
+  if (length !== null && !/^0+$/.test(length)) return false
+  if (!request.body) return true
+  const reader = request.body.getReader()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const check = async () => {
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) return true
+        if (value.byteLength !== 0) return false
+      }
+    }
+    return await Promise.race([
+      check(),
+      new Promise<boolean>(resolve => { timer = setTimeout(() => resolve(false), 2000) }),
+    ])
+  } catch {
+    return false
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+    void reader.cancel().catch(() => {})
+  }
+}
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   const allowed = [process.env.NEXT_PUBLIC_INNOVA_STORAGE_DELL_PILOT_EVIDENCE_ID || '',
@@ -15,7 +41,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       !UUID.test(id) || !allowed.includes(id)) return reply(404, { error: 'No disponible' })
   const auth = request.headers.get('authorization') || ''
   if (!/^Bearer [A-Za-z0-9_.-]{20,8192}$/.test(auth)) return reply(401, { error: 'No autorizado' })
-  if (request.body || request.headers.get('transfer-encoding') || Number(request.headers.get('content-length') || 0) !== 0)
+  if (!(await hasEmptyBody(request)))
     return reply(413, { error: 'Cuerpo no permitido' })
   try {
     if (process.env.INNOVA_STORAGE_LOCAL_PILOT_ENABLED === 'true' && LOCAL_DISK_IDS.has(id)) {
