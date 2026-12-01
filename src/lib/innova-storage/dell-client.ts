@@ -22,7 +22,8 @@ export async function authorizeDellEvidenceDownload(evidenceId: string): Promise
   const response = await fetch('/api/innova-storage/authorize/' + encodeURIComponent(evidenceId), {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + session.access_token },
-    credentials: 'omit',
+    credentials: 'same-origin',
+    redirect: 'error',
     cache: 'no-store',
     referrerPolicy: 'no-referrer',
   })
