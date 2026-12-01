@@ -10,7 +10,7 @@ for n in crealab-upload-smoke.socket crealab-upload-smoke.service crealab-upload
   [[ ! -e "/run/systemd/system/$n" && ! -e "/etc/systemd/system/$n" ]] || { echo "FAIL: unidad existente; no se modifica"; exit 1; }
 done
 if ss -H -lnt 'sport = :8794' | grep -q .; then echo "FAIL: puerto 8794 ocupado"; exit 1; fi
-base=https://raw.githubusercontent.com/innova-space-edu/sello-tecnologico/ebb1e07431ad4ccf6e61120a1dff6cda12fc6cf0/services/innova-storage-dell
+base=https://raw.githubusercontent.com/innova-space-edu/sello-tecnologico/ad67af9686a2c2b77dedc5813540e2ddfe1b6585/services/innova-storage-dell
 run=$(mktemp -d /run/crealab-upload-smoke.XXXXXX)
 scratch=""
 units=0
@@ -57,7 +57,7 @@ sha256sum -c <<'HASHES'
 9968def8eb276f87bd5b0a3c525db0e076dcfcfb30fe99a94ca35fe2d86b56ac  local_upload_http.py
 d69a3fe25112789f77b7556fdc6dad15b4fa5bb51b6b31ace6713242abc7819e  local_upload_broker.py
 e57d36d16ca4c589c955a6081126114550b73cb6e8a89bbf500571f3b5590e6e  local_clamd_stream.py
-d875809b338a1055742ccd4f4a620c1c48505b9b71dd95b243fba276a728c802  local_upload_smoke_runtime.py
+d42982b5a747675ae34606b0c2c9800774f46d47ce9b49c311151d6e2fd8fc59  local_upload_smoke_runtime.py
 HASHES
 chmod 644 ./*.py
 # Discover existing scanner's private IPv4 without altering Docker/network.
