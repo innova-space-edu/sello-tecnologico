@@ -14,11 +14,11 @@ export async function authorizeDellEvidenceDownload(evidenceId: string): Promise
   if (!enabled) return null
   if (!base || !/^[a-f0-9-]{36}$/i.test(evidenceId)) throw new Error('Acceso privado no disponible')
   const api = new URL(base)
-  if (api.protocol !== 'https:' || api.pathname !== '/' || api.search || api.hash) throw new Error('API no configurada')
+  if (api.origin !== 'https://storage-api.innova-space-edu.cl' || api.pathname !== '/' || api.search || api.hash || api.username || api.password) throw new Error('API no configurada')
   const supabase = createClient()
   const { data: { session }, error } = await supabase.auth.getSession()
   if (error || !session?.access_token) throw new Error('Debes iniciar sesión')
-  const response = await fetch(api.origin + '/v1/evidences/' + evidenceId + '/authorize', {
+  const response = await fetch('/api/innova-storage/authorize/' + encodeURIComponent(evidenceId), {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + session.access_token },
     credentials: 'omit',
@@ -35,7 +35,7 @@ export async function authorizeDellEvidenceDownload(evidenceId: string): Promise
     throw new Error('Respuesta inválida')
   }
   const signed = new URL(entry.url)
-  if (signed.protocol !== 'https:' || signed.hostname !== '84ed45de70a021c365e93b960c406d48.r2.cloudflarestorage.com') {
+  if (signed.protocol !== 'https:' || signed.hostname !== '84ed45de70a021c365e93b960c406d48.r2.cloudflarestorage.com' || signed.username || signed.password || signed.port || !signed.pathname.startsWith('/innova-crealab/evidencias/')) {
     throw new Error('Destino inesperado')
   }
   return entry as AuthorizedR2Download
