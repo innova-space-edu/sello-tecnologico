@@ -231,6 +231,7 @@ function NuevaEvidenciaForm() {
 
         <form onSubmit={handleSubmit} className="space-y-6 max-w-3xl">
 
+          <fieldset disabled={DELL_PILOT && (loading || dellTasks.length > 0)} className="space-y-6 min-w-0">
           {/* Sección básica */}
           <div className="bg-white rounded-xl shadow-sm p-6">
             <h2 className="font-semibold text-blue-900 mb-4">📋 Información básica</h2>
@@ -444,6 +445,7 @@ function NuevaEvidenciaForm() {
             </div>
           )}
 
+          </fieldset>
           {/* Botones */}
           <div className="flex gap-3">
             <button type="submit" disabled={loading}
