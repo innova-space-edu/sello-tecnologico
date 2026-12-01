@@ -54,12 +54,16 @@ export default function EvidenciaDetallePage() {
   const [privateFileBusy, setPrivateFileBusy] = useState(false)
   const privatePilotEnabled = Boolean(ev?.id &&
     process.env.NEXT_PUBLIC_INNOVA_STORAGE_DELL_ENABLED === 'true' &&
-    process.env.NEXT_PUBLIC_INNOVA_STORAGE_DELL_PILOT_EVIDENCE_ID === ev.id)
+    [process.env.NEXT_PUBLIC_INNOVA_STORAGE_DELL_PILOT_EVIDENCE_ID || '',
+      ...(process.env.NEXT_PUBLIC_INNOVA_STORAGE_DELL_EVIDENCE_IDS || '').split(',')]
+      .some(value => value.trim() === ev.id))
   const displayFileUrl = privatePilotEnabled ? privateFileUrl : ev?.file_url
 
   const requestPrivateFile = async (): Promise<string | null> => {
     if (!ev?.id) return null
     setPrivateFileError('')
+    setImgError(false)
+    setVideoError(false)
     setPrivateFileBusy(true)
     try {
       const data = await authorizeDellEvidenceDownload(ev.id)
@@ -119,7 +123,8 @@ export default function EvidenciaDetallePage() {
   const handleDelete = async () => {
     if (!ev) return
     if (!confirm(`¿Eliminar la evidencia "${ev.title}"?`)) return
-    await supabase.from('evidences').delete().eq('id', ev.id)
+    const { error, data } = await supabase.from('evidences').delete().eq('id', ev.id).select('id')
+    if (error || !data?.length) { alert('No se pudo eliminar la evidencia. No se ha confirmado la eliminación.'); return }
     router.push('/evidencias')
   }
 
@@ -131,6 +136,7 @@ export default function EvidenciaDetallePage() {
     }
     try {
       const response = await fetch(ev.file_url)
+      if (!response.ok) throw new Error('Archivo no disponible')
       const blob = await response.blob()
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
@@ -287,8 +293,8 @@ export default function EvidenciaDetallePage() {
                     <div className="bg-red-50 rounded-xl p-6 text-center">
                       <div className="text-4xl mb-2">🖼️</div>
                       <p className="text-sm text-red-500 font-medium">No se pudo cargar la imagen</p>
-                      <a href={displayFileUrl ?? undefined} target="_blank" rel="noopener noreferrer"
-                        className="text-xs text-blue-600 hover:underline mt-1 inline-block">Abrir en nueva pestaña</a>
+                      <button type="button" onClick={() => void handleOpen()} disabled={privateFileBusy}
+                        className="text-xs text-blue-600 hover:underline mt-1 inline-block">Abrir con un acceso nuevo</button>
                     </div>
                   )}
 
@@ -305,8 +311,9 @@ export default function EvidenciaDetallePage() {
                     <div className="bg-gray-50 rounded-xl p-6 text-center">
                       <div className="text-4xl mb-2">🎥</div>
                       <p className="text-sm text-gray-500 font-medium">No se pudo reproducir el video</p>
-                      <a href={displayFileUrl ?? undefined} target="_blank" rel="noopener noreferrer"
-                        className="text-xs text-blue-600 hover:underline mt-1 inline-block">Abrir en nueva pestaña</a>
+                      {privatePilotEnabled && <button type="button" disabled={privateFileBusy} onClick={() => void requestPrivateFile()} className="mr-3 text-xs text-blue-600 hover:underline">Reintentar reproducción</button>}
+                      <button type="button" onClick={() => void handleOpen()} disabled={privateFileBusy}
+                        className="text-xs text-blue-600 hover:underline mt-1 inline-block">Abrir con un acceso nuevo</button>
                     </div>
                   )}
 
