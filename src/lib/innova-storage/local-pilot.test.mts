@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { LOCAL_DISK_GATEWAY as G, LOCAL_DISK_IDS, localMediaPath, localMediaUrl } from './local-pilot.ts'
+const { LOCAL_DISK_GATEWAY: G, LOCAL_DISK_IDS, localMediaPath, localMediaUrl } = await import(new URL('./local-pilot.ts', import.meta.url).href) as typeof import('./local-pilot')
 const id = [...LOCAL_DISK_IDS][0]
 const cap = 'a'.repeat(43)
 const path = '/v1/evidences/'+id+'/media/'+cap
