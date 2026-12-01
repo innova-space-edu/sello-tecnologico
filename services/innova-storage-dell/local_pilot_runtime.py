@@ -71,8 +71,13 @@ def http():
         from local_read_auth import Denied
         if e not in PILOT_IDS:raise Denied(404)
         return request(SOCKET,e,t,0)
-    # Local pilot only: no CORS allowlist and no Funnel activation.
-    with BoundedServer(('127.0.0.1',PORT),make_handler(check,read_reply,transfers=1),connections=4) as server:
+    from local_tickets import TicketStore
+    def metadata(e,t):
+        from local_read_auth import Denied
+        if e not in PILOT_IDS:raise Denied(404)
+        return request(SOCKET,e,t,0,metadata_only=True)
+    # Local pilot only. The frontend origin will be configured explicitly later.
+    with BoundedServer(('127.0.0.1',PORT),make_handler(check,read_reply,transfers=1,tickets=TicketStore(),authorize_metadata=metadata),connections=4) as server:
         print('READY: local HTTP reader',flush=True)
         server.serve_forever()
 
