@@ -1,6 +1,6 @@
 """Private Unix-socket protocol for the Dell reader.
 
-The HTTP process sends ONLY evidence UUID and user JWT. The broker authorizes
+The HTTP process sends ONLY evidence UUID and user JWT (plus a signed read grant in local-v1 mode). The broker authorizes
 each request itself and resolves trusted catalog metadata. It never accepts
 a filename, digest, bucket, privileged API key, or command from the HTTP side.
 Staging module: no service is installed or exposed by importing it.
@@ -15,6 +15,7 @@ from local_read_auth import Denied, UUID, JWT, media_type
 
 MAX=100_000_000
 HEADER_MAX=16_384
+READ_GRANT=re.compile(r'[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+')
 ALLOWED_STATUS={401,403,404,429,503}
 
 def recv_exact(conn,n):
@@ -44,23 +45,27 @@ def recv_header(conn):
 def peer_uid(conn):
     return struct.unpack('3i',conn.getsockopt(socket.SOL_SOCKET,socket.SO_PEERCRED,struct.calcsize('3i')))[1]
 
-def serve_one(conn,allowed_uid,authorize,read):
+def serve_one(conn,allowed_uid,authorize,read,*,signed=False):
     """One request, bounded input; caller closes socket after return."""
     conn.settimeout(15)
     if peer_uid(conn)!=allowed_uid:
         send_header(conn,{'status':403});return
     try:
         req=recv_header(conn)
-        if set(req) not in ({'evidence_id','token'},{'evidence_id','token','metadata_only'}) or ('metadata_only' in req and req['metadata_only'] is not True):
+        if signed:
+            if set(req)!={'evidence_id','token','grant'}:raise Denied(400)
+            grant=req['grant']
+            if not isinstance(grant,str) or not 50<=len(grant)<=2048 or not READ_GRANT.fullmatch(grant):raise Denied(403)
+        elif set(req) not in ({'evidence_id','token'},{'evidence_id','token','metadata_only'}) or ('metadata_only' in req and req['metadata_only'] is not True):
             raise Denied(400)
         eid,token=req['evidence_id'],req['token']
         if not isinstance(eid,str) or not UUID.fullmatch(eid):
             raise Denied(404)
         if not isinstance(token,str) or not 20<=len(token)<=8192 or not JWT.fullmatch(token):
             raise Denied(401)
-        ref=authorize(eid,token)
+        ref=authorize(eid,token,grant) if signed else authorize(eid,token)
         size=ref['size']
-        if type(size) is not int or not 0<size<=MAX:
+        if type(size) is not int or not 0<size<=(1048576 if signed else MAX):
             raise Denied(404)
         if req.get('metadata_only') is True:
             send_header(conn,{'status':200,'size':size,'mime':media_type(ref['mime'])});return
@@ -82,16 +87,19 @@ def serve_one(conn,allowed_uid,authorize,read):
     for offset in range(0,size,256*1024):
         conn.sendall(view[offset:offset+256*1024])
 
-def request_on(conn,evidence_id,token,broker_uid,metadata_only=False):
+def request_on(conn,evidence_id,token,broker_uid,metadata_only=False,*,grant=None):
     conn.settimeout(60)
     if peer_uid(conn)!=broker_uid:raise Denied(503)
     msg={'evidence_id':evidence_id,'token':token}
+    if grant is not None:
+        if metadata_only:raise Denied(503)
+        msg['grant']=grant
     if metadata_only:msg['metadata_only']=True
     send_header(conn,msg)
     reply=recv_header(conn)
     status=reply.get('status')
     if status!=200:raise Denied(status if status in ALLOWED_STATUS else 503)
-    if set(reply)!= {'status','size','mime'} or type(reply['size']) is not int or not 0<reply['size']<=MAX:
+    if set(reply)!= {'status','size','mime'} or type(reply['size']) is not int or not 0<reply['size']<=(1048576 if grant is not None else MAX):
         raise Denied(503)
     mime=reply['mime']
     if not isinstance(mime,str) or media_type(mime)!=mime:
@@ -100,12 +108,12 @@ def request_on(conn,evidence_id,token,broker_uid,metadata_only=False):
     if metadata_only:return {'size':reply['size'],'mime':mime}
     return {'size':reply['size'],'mime':mime,'data':recv_exact(conn,reply['size'])}
 
-def request(socket_path,evidence_id,token,broker_uid,metadata_only=False):
+def request(socket_path,evidence_id,token,broker_uid,metadata_only=False,*,grant=None):
     try:
         with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as conn:
             conn.settimeout(10)
             conn.connect(socket_path)
-            return request_on(conn,evidence_id,token,broker_uid,metadata_only)
+            return request_on(conn,evidence_id,token,broker_uid,metadata_only,grant=grant)
     except Denied:raise
     except (OSError,EOFError,ValueError):raise Denied(503) from None
 
