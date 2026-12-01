@@ -51,7 +51,7 @@ def serve_one(conn,allowed_uid,authorize,read):
         send_header(conn,{'status':403});return
     try:
         req=recv_header(conn)
-        if set(req)!= {'evidence_id','token'}:
+        if set(req) not in ({'evidence_id','token'},{'evidence_id','token','metadata_only'}) or ('metadata_only' in req and req['metadata_only'] is not True):
             raise Denied(400)
         eid,token=req['evidence_id'],req['token']
         if not isinstance(eid,str) or not UUID.fullmatch(eid):
@@ -62,6 +62,8 @@ def serve_one(conn,allowed_uid,authorize,read):
         size=ref['size']
         if type(size) is not int or not 0<size<=MAX:
             raise Denied(404)
+        if req.get('metadata_only') is True:
+            send_header(conn,{'status':200,'size':size,'mime':media_type(ref['mime'])});return
         data=read(ref)
         if not isinstance(data,bytes) or len(data)!=size or hashlib.sha256(data).hexdigest()!=ref['sha256']:
             raise RuntimeError('integrity')
@@ -80,10 +82,12 @@ def serve_one(conn,allowed_uid,authorize,read):
     for offset in range(0,size,256*1024):
         conn.sendall(view[offset:offset+256*1024])
 
-def request_on(conn,evidence_id,token,broker_uid):
+def request_on(conn,evidence_id,token,broker_uid,metadata_only=False):
     conn.settimeout(60)
     if peer_uid(conn)!=broker_uid:raise Denied(503)
-    send_header(conn,{'evidence_id':evidence_id,'token':token})
+    msg={'evidence_id':evidence_id,'token':token}
+    if metadata_only:msg['metadata_only']=True
+    send_header(conn,msg)
     reply=recv_header(conn)
     status=reply.get('status')
     if status!=200:raise Denied(status if status in ALLOWED_STATUS else 503)
@@ -93,14 +97,15 @@ def request_on(conn,evidence_id,token,broker_uid):
     if not isinstance(mime,str) or media_type(mime)!=mime:
         # octet-stream is the safe default for non-inline media.
         raise Denied(503)
+    if metadata_only:return {'size':reply['size'],'mime':mime}
     return {'size':reply['size'],'mime':mime,'data':recv_exact(conn,reply['size'])}
 
-def request(socket_path,evidence_id,token,broker_uid):
+def request(socket_path,evidence_id,token,broker_uid,metadata_only=False):
     try:
         with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as conn:
             conn.settimeout(10)
             conn.connect(socket_path)
-            return request_on(conn,evidence_id,token,broker_uid)
+            return request_on(conn,evidence_id,token,broker_uid,metadata_only)
     except Denied:raise
     except (OSError,EOFError,ValueError):raise Denied(503) from None
 
