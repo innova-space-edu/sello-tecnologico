@@ -8,7 +8,8 @@ import stat
 import subprocess
 from pathlib import Path
 
-SMOKE_MAX=1024*1024
+from local_capacity import LIMIT
+SMOKE_MAX=LIMIT
 GPG_HOME=Path('/var/lib/crealab-backup/gnupg')
 GPG_PASS=Path('/etc/crealab-backup/gpg.pass')
 SCAN_CMD=('/usr/bin/docker','exec','-i','intranet-antivirus','clamdscan','--stream','--no-summary','-')

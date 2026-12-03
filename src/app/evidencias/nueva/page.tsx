@@ -77,7 +77,7 @@ function NuevaEvidenciaForm() {
       e.target.value = ''
       setDellError('')
       if (selected.length > DELL_UPLOAD_MAX_FILES || selected.some(f => !f.size || f.size > DELL_UPLOAD_MAX_BYTES)) {
-        setDellError('Piloto Dell: hasta 10 archivos, máximo 1 MiB por archivo.')
+        setDellError('Piloto Dell: hasta 10 archivos, máximo '+(DELL_UPLOAD_MAX_BYTES/1048576)+' MiB por archivo.')
         return
       }
       setDellFiles(selected)
@@ -120,7 +120,7 @@ function NuevaEvidenciaForm() {
         })
         if (done) {
           batchRef.current = null
-          router.push('/evidencias')
+          router.push(returnTo || '/evidencias')
         } else {
           setDellError('La carga se detuvo. Reintenta los pendientes sin volver a subir las evidencias confirmadas.')
         }
@@ -316,7 +316,7 @@ function NuevaEvidenciaForm() {
             <h2 className="font-semibold text-blue-900 mb-4">📁 Archivo</h2>
             {DELL_PILOT ? (
               <div className="space-y-3">
-                <p className="text-sm text-gray-600">Piloto de almacenamiento Dell. Cada archivo se guarda como una evidencia independiente. Hasta 10 archivos, 1 MiB por archivo.</p>
+                <p className="text-sm text-gray-600">Piloto de almacenamiento Dell. Cada archivo se guarda como una evidencia independiente. Hasta 10 archivos, {DELL_UPLOAD_MAX_BYTES/1048576} MiB por archivo.</p>
                 <button type="button" disabled={loading || dellTasks.length > 0} onClick={() => fileRef.current?.click()}
                   className="w-full border-2 border-dashed border-blue-200 rounded-xl p-6 text-blue-700 hover:bg-blue-50 disabled:opacity-50">
                   Seleccionar archivos

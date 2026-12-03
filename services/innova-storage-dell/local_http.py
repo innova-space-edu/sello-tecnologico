@@ -6,6 +6,7 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from local_read_auth import Denied, media_type, JWT
+from local_capacity import LIMIT
 
 ROUTE=re.compile(r'/v1/evidences/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/content')
 TICKET_ROUTE=re.compile(r'/v1/evidences/([0-9a-f-]{36})/ticket')
@@ -57,7 +58,7 @@ class BoundedServer(ThreadingHTTPServer):
 def make_handler(authorize,read,origins=(),transfers=2,tickets=None,authorize_metadata=None,*,signed=False):
     if signed and (tickets is not None or authorize_metadata is not None):raise ValueError('signed read requires header authorization')
     route_pattern=SIGNED_ROUTE if signed else ROUTE
-    limit=1048576 if signed else MAX
+    limit=LIMIT if signed else MAX
     slots=threading.BoundedSemaphore(transfers)
     origins=frozenset(origins)
     class Handler(BaseHTTPRequestHandler):

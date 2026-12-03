@@ -1,6 +1,7 @@
 // Server-only upload capability protocol. No cloud file data, no Supabase key in the grant.
 import { createHmac, randomUUID } from 'node:crypto'
-export const MAX_UPLOAD_BYTES = 1024 * 1024 // initial write pilot; never advertise more than scanner limit
+// Explicit server-side candidate gate; default remains 1 MiB.
+export const MAX_UPLOAD_BYTES = (process.env.INNOVA_DELL_CAPACITY_MIB === '50' && process.env.NEXT_PUBLIC_INNOVA_DELL_CAPACITY_MIB === '50' ? 50 : 1) * 1024 * 1024
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const SHA = /^[a-f0-9]{64}$/
 const MIME = /^[a-zA-Z0-9.+-]+\/[a-zA-Z0-9.+-]+$/

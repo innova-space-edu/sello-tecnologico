@@ -1,7 +1,7 @@
 'use client'
 import { useEffect,useRef,useState } from 'react'
 import { createClient } from '@/lib/supabase'
-import { downloadName,fetchLocalEvidence,localUploadId,type LocalEvidence } from '@/lib/innova-storage/local-v1-client'
+import { downloadName,fetchLocalEvidence,localUploadId,LOCAL_MAX_BYTES,type LocalEvidence } from '@/lib/innova-storage/local-v1-client'
 
 export default function LocalEvidenceFile({evidence}:{evidence:LocalEvidence&{file_name?:string}}){
   const [busy,setBusy]=useState(false)
@@ -16,7 +16,7 @@ export default function LocalEvidenceFile({evidence}:{evidence:LocalEvidence&{fi
     if(!valid||!enabled||active.current)return
     const controller=new AbortController()
     active.current=controller
-    const timeout=setTimeout(()=>controller.abort(),90000)
+    const timeout=setTimeout(()=>controller.abort(),LOCAL_MAX_BYTES>1048576?300000:90000)
     setBusy(true);setError('')
     if(previewUrl.current){URL.revokeObjectURL(previewUrl.current);previewUrl.current=null}
     setPreview(null)

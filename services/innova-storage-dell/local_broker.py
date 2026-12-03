@@ -12,6 +12,7 @@ import os
 import hashlib
 import re
 from local_read_auth import Denied, UUID, JWT, media_type
+from local_capacity import LIMIT, LARGE
 
 MAX=100_000_000
 HEADER_MAX=16_384
@@ -65,7 +66,7 @@ def serve_one(conn,allowed_uid,authorize,read,*,signed=False):
             raise Denied(401)
         ref=authorize(eid,token,grant) if signed else authorize(eid,token)
         size=ref['size']
-        if type(size) is not int or not 0<size<=(1048576 if signed else MAX):
+        if type(size) is not int or not 0<size<=(LIMIT if signed else MAX):
             raise Denied(404)
         if req.get('metadata_only') is True:
             send_header(conn,{'status':200,'size':size,'mime':media_type(ref['mime'])});return
@@ -88,7 +89,7 @@ def serve_one(conn,allowed_uid,authorize,read,*,signed=False):
         conn.sendall(view[offset:offset+256*1024])
 
 def request_on(conn,evidence_id,token,broker_uid,metadata_only=False,*,grant=None):
-    conn.settimeout(60)
+    conn.settimeout(180 if grant is not None and LARGE else 60)
     if peer_uid(conn)!=broker_uid:raise Denied(503)
     msg={'evidence_id':evidence_id,'token':token}
     if grant is not None:
@@ -99,7 +100,7 @@ def request_on(conn,evidence_id,token,broker_uid,metadata_only=False,*,grant=Non
     reply=recv_header(conn)
     status=reply.get('status')
     if status!=200:raise Denied(status if status in ALLOWED_STATUS else 503)
-    if set(reply)!= {'status','size','mime'} or type(reply['size']) is not int or not 0<reply['size']<=(1048576 if grant is not None else MAX):
+    if set(reply)!= {'status','size','mime'} or type(reply['size']) is not int or not 0<reply['size']<=(LIMIT if grant is not None else MAX):
         raise Denied(503)
     mime=reply['mime']
     if not isinstance(mime,str) or media_type(mime)!=mime:

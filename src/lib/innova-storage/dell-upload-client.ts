@@ -1,5 +1,5 @@
 // Browser-only staged upload queue. Never import server signing modules.
-export const DELL_UPLOAD_MAX_BYTES=1024*1024
+export const DELL_UPLOAD_MAX_BYTES=(process.env.NEXT_PUBLIC_INNOVA_DELL_CAPACITY_MIB==='50'?50:1)*1024*1024
 export const DELL_UPLOAD_MAX_FILES=10
 const GATEWAY='https://servidordebian.tailef3faa.ts.net:10000/v1/uploads'
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/
@@ -16,7 +16,7 @@ export function createUploadTasks(files:File[],metadata:Record<string,unknown>):
   const title=typeof metadata.title==='string'?metadata.title.trim():''
   if(!title||title.length>200)throw Error('El título debe tener entre 1 y 200 caracteres.')
   return files.map((file,i)=>{
-    if(!file.size||file.size>DELL_UPLOAD_MAX_BYTES)throw Error('Cada archivo debe pesar entre 1 byte y 1 MiB durante el piloto.')
+    if(!file.size||file.size>DELL_UPLOAD_MAX_BYTES)throw Error('Cada archivo debe pesar entre 1 byte y '+(DELL_UPLOAD_MAX_BYTES/1048576)+' MiB durante el piloto.')
     if(!file.name||[...file.name].length>255||/[\/\\\x00-\x1f\x7f]/.test(file.name))throw Error('Nombre de archivo inválido.')
     const suffix=files.length>1?' ('+(i+1)+'/'+files.length+')':''
     return {file,metadata:{...metadata,title:title.slice(0,200-suffix.length)+suffix},stage:'pending',progress:0}
@@ -37,7 +37,7 @@ function transfer(file:File,grant:string,progress:(n:number)=>void):Promise<unkn
     const xhr=new XMLHttpRequest()
     xhr.open('POST',GATEWAY)
     xhr.withCredentials=false
-    xhr.timeout=210000
+    xhr.timeout=DELL_UPLOAD_MAX_BYTES>1048576?600000:210000
     xhr.responseType='json'
     xhr.setRequestHeader('Authorization','Bearer '+grant)
     xhr.setRequestHeader('Content-Type','application/octet-stream')

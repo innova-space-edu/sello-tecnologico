@@ -9,7 +9,8 @@ import json
 import re
 import time
 from local_durable_store import check_id
-MAX=1024*1024
+from local_capacity import LIMIT
+MAX=LIMIT
 HEX=re.compile(r'[a-f0-9]{64}')
 B64=re.compile(r'[A-Za-z0-9_-]+')
 MIME=re.compile(r'[a-zA-Z0-9.+-]+/[a-zA-Z0-9.+-]+')

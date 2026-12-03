@@ -11,13 +11,14 @@ import re
 from contextlib import contextmanager
 from local_broker import peer_uid,send_header,recv_header
 from local_upload_grant import verify_grant,save_granted_upload,HEX,MAX
+from local_capacity import UPLOAD_DEADLINE,LARGE
 from local_upload_receipt import sign_receipt
 from local_upload_http import Rejected
 from local_durable_store import check_id
 
 def read_body(conn,size):
     if type(size) is not int or not 0<size<=MAX:raise ValueError('invalid size')
-    out=bytearray(size);view=memoryview(out);offset=0;deadline=time.monotonic()+35
+    out=bytearray(size);view=memoryview(out);offset=0;deadline=time.monotonic()+UPLOAD_DEADLINE+5
     while offset<size:
         remaining=deadline-time.monotonic()
         if remaining<=0:raise TimeoutError()
@@ -89,7 +90,7 @@ def broker_session(path,grant,broker_uid):
                 if called or not isinstance(data,bytes) or len(data)!=size or not hmac.compare_digest(hashlib.sha256(data).hexdigest(),sha):raise Rejected(422)
                 called=True
                 conn.settimeout(10);conn.sendall(data);conn.shutdown(socket.SHUT_WR)
-                conn.settimeout(180)
+                conn.settimeout(300 if LARGE else 180)
                 result=recv_header(conn);response_status(result,200)
                 if set(result)!={'status','receipt','upload_id','evidence_id'} or not isinstance(result['receipt'],str) or not 50<=len(result['receipt'])<=8192:
                     raise Rejected(503)

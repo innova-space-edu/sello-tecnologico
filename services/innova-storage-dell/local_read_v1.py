@@ -8,7 +8,8 @@ from local_catalog import sha_ok
 
 PREFIX='/api/innova-storage/dell/evidence/'
 UUID=re.compile(r'[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}')
-MAX=1048576
+from local_capacity import LIMIT
+MAX=LIMIT
 
 def valid_id(value):
     return isinstance(value,str) and UUID.fullmatch(value) is not None

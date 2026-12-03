@@ -1,6 +1,6 @@
 // Browser-only local-v1 transfer. No signing key, R2 fallback or caller-selected host.
 export const LOCAL_REFERENCE_PREFIX='/api/innova-storage/dell/evidence/'
-export const LOCAL_MAX_BYTES=1048576
+export const LOCAL_MAX_BYTES=(process.env.NEXT_PUBLIC_INNOVA_DELL_CAPACITY_MIB==='50'?50:1)*1048576
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/
 const JWT=/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/
 const CAP=/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/

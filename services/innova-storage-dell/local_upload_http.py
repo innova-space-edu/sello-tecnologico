@@ -10,6 +10,7 @@ import time
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler
 from local_upload_grant import verify_grant,HEX,MAX
+from local_capacity import UPLOAD_DEADLINE
 from local_upload_receipt import sign_receipt
 
 PATH='/v1/uploads'
@@ -84,7 +85,7 @@ def make_split_handler(begin,origins=()):
                 if self.headers.get_all('Content-Type',[])!=['application/octet-stream']:raise Rejected(415)
                 with begin(grant) as (claims,finish):
                     if size!=claims['size']:raise Rejected(400)
-                    deadline=time.monotonic()+30
+                    deadline=time.monotonic()+UPLOAD_DEADLINE
                     data=bytearray()
                     while len(data)<size:
                         remaining=deadline-time.monotonic()

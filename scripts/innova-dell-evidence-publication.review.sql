@@ -8,11 +8,15 @@ create table if not exists public.innova_dell_evidence_uploads (
   actor_id uuid not null,
   filename text not null check (length(filename) between 1 and 255),
   mime_type text not null check (length(mime_type) between 1 and 128),
-  size_bytes integer not null check (size_bytes between 1 and 1048576),
+  size_bytes integer not null check (size_bytes between 1 and 52428800),
   sha256 text not null check (sha256 ~ '^[a-f0-9]{64}$'),
   encrypted_sha256 text not null check (encrypted_sha256 ~ '^[a-f0-9]{64}$'),
   published_at timestamptz not null default clock_timestamp()
 );
+-- Existing staging schemas retain their old check unless explicitly replaced.
+-- This reviewed migration is not applied automatically; the application/gateway retain 1 MiB unless enabled.
+alter table public.innova_dell_evidence_uploads drop constraint if exists innova_dell_evidence_uploads_size_bytes_check;
+alter table public.innova_dell_evidence_uploads add constraint innova_dell_evidence_uploads_size_bytes_check check (size_bytes between 1 and 52428800);
 -- No FK cascade: retain the immutable upload reference even when an evidence is removed.
 alter table public.innova_dell_evidence_uploads enable row level security;
 revoke all on public.innova_dell_evidence_uploads from public, anon, authenticated, service_role;
@@ -37,7 +41,7 @@ begin
      p_filename is null or length(p_filename) not between 1 and 255 or
      p_filename ~ '[[:cntrl:]/]' or position(chr(92) in p_filename)>0 or
      p_mime_type is null or length(p_mime_type)>128 or p_mime_type !~ '^[A-Za-z0-9.+-]+/[A-Za-z0-9.+-]+$' or
-     p_size_bytes is null or p_size_bytes not between 1 and 1048576 or
+     p_size_bytes is null or p_size_bytes not between 1 and 52428800 or
      p_sha256 is null or p_sha256 !~ '^[a-f0-9]{64}$' or
      p_encrypted_sha256 is null or p_encrypted_sha256 !~ '^[a-f0-9]{64}$' or
      p_metadata is null or jsonb_typeof(p_metadata)<>'object' or octet_length(p_metadata::text)>16384
