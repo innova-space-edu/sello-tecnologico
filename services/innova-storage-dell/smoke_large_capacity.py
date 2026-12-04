@@ -41,8 +41,25 @@ def main():
     # Temporarily extend the in-process adapter bounds, not installed source.
     clam.MAX=50*MiB
     adapters.SMOKE_MAX=50*MiB
-    scanner=clam.ClamdScanner(conf['scanner_ip'])
-    check(scanner.ping(),'scanner unavailable')
+    # Resolve only addresses currently belonging to the known antivirus container.
+    # Docker bridge addresses may change on container restart. Never rewrite live config.
+    check(run('docker','inspect','--type','container','--format','{{.State.Running}}','intranet-antivirus').strip()=='true','scanner container stopped')
+    networks=json.loads(run('docker','inspect','--type','container','--format','{{json .NetworkSettings.Networks}}','intranet-antivirus'))
+    ips=sorted({n.get('IPAddress') for n in networks.values() if n.get('IPAddress')})
+    print('Configured scanner IP still assigned:',conf['scanner_ip'] in ips,flush=True)
+    reachable=[]
+    for ip in ips:
+        try:
+            candidate=clam.ClamdScanner(ip)
+            if candidate.ping():reachable.append((ip,candidate))
+        except (OSError,ValueError,RuntimeError):
+            continue
+    check(bool(reachable),'no reachable private ClamAV TCP/3310 on known container')
+    ip,scanner=next(((a,s) for a,s in reachable if a==conf['scanner_ip']),reachable[0])
+    print('PASS: current ClamAV TCP/3310 responds to PING',flush=True)
+    print('Stored scanner address matches selected address:',ip==conf['scanner_ip'],flush=True)
+    if ip!=conf['scanner_ip']:
+        print('NOTICE: benchmark uses current container address only; persistent pilot still needs separate address/firewall review.',flush=True)
     rows=[]
     print('=== 2. Real scanner, GPG and two-copy storage ===',flush=True)
     with tempfile.TemporaryDirectory(prefix='crealab-v8-gpg-',dir='/run') as keys:
@@ -99,4 +116,8 @@ def main():
 if __name__=='__main__':
     try:main()
     except Exception as e:
-        print('FAIL: '+type(e).__name__,flush=True);raise SystemExit(1)
+        print('FAIL: '+type(e).__name__,flush=True)
+        import traceback
+        for frame in traceback.extract_tb(e.__traceback__):
+            print(f'DIAGNOSTICO: {Path(frame.filename).name}:{frame.lineno} {frame.name}',flush=True)
+        raise SystemExit(1)
