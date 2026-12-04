@@ -1,9 +1,9 @@
-import socket,struct,threading,unittest
+import socket,struct,threading,unittest,time
 from unittest.mock import patch
 from local_clamd_stream import ClamdScanner
 from local_broker import recv_exact
 class Tests(unittest.TestCase):
-    def scanner(self,response,expected=b'fixture',ping=False):
+    def scanner(self,response,expected=b'fixture',ping=False,delay=0):
         client,server=socket.socketpair()
         failure=[]
         def worker():
@@ -18,6 +18,7 @@ class Tests(unittest.TestCase):
                             if not size:break
                             data.extend(recv_exact(server,size))
                         self.assertEqual(data,expected)
+                    if delay:time.sleep(delay)
                     server.sendall(response)
             except Exception as e:failure.append(e)
         t=threading.Thread(target=worker);t.start()
@@ -40,6 +41,14 @@ class Tests(unittest.TestCase):
     def test_forbidden_destinations(self):
         for ip in ('8.8.8.8','127.0.0.1','0.0.0.0','169.254.169.254','224.0.0.1'):
             with self.assertRaises(ValueError):ClamdScanner(ip)
+    def test_large_delayed_verdict(self):
+        with patch('local_clamd_stream.MAX',50*1048576):
+            self.assertEqual(self.scanner(b'stream: OK\0',delay=5.2),'clean')
+    def test_timeout_stage(self):
+        with patch('local_clamd_stream.socket.create_connection',side_effect=TimeoutError):
+            from local_clamd_stream import ScanTimeout
+            with self.assertRaises(ScanTimeout) as ctx:ClamdScanner('172.20.0.10').scan(b'x')
+            self.assertEqual(ctx.exception.stage,'connect')
     def test_size_limit(self):
         with self.assertRaises(ValueError):ClamdScanner('172.20.0.10').scan(b'x'*1048577)
 if __name__=='__main__':unittest.main(verbosity=2)

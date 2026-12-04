@@ -2,12 +2,12 @@
 """Read-only configuration and synthetic throughput benchmark. No live flags,
 SQL, Funnel, services, credentials or real evidence modifications. Enlarged
 limits exist ONLY inside this disposable Python process."""
-import os, sys, json, secrets, time, subprocess, tempfile, hashlib, resource
+import os, sys, json, secrets, time, subprocess, tempfile, hashlib, resource, re, importlib.util
 from pathlib import Path
 ROOT=Path('/var/lib/crealab-upload-pilot-v5')
 MOUNT=Path('/mnt/intranet-backup-disk')
 MiB=1024*1024
-SIZES=(1,10,25,50)
+SIZES=(25,50) # 1 and 10 MiB already passed V8.1; retain the operator log
 def check(ok,msg):
     if not ok:raise RuntimeError(msg)
 def run(*args,timeout=30):
@@ -18,7 +18,12 @@ def main():
     check(ROOT.is_dir() and not ROOT.is_symlink(),'pilot missing')
     sys.path.insert(0,str(ROOT/'code'))
     from local_upload_smoke_runtime import cfg
-    import local_clamd_stream as clam
+    # Load the separately SHA256-verified candidate adapter, not the stale installed one.
+    adapter_path=Path(__file__).resolve().with_name('local_clamd_stream.py')
+    spec=importlib.util.spec_from_file_location('crealab_capacity_scanner',adapter_path)
+    check(spec is not None and spec.loader is not None,'candidate adapter unavailable')
+    clam=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(clam)
     import local_write_adapters as adapters
     from local_durable_store import DurableStore
     conf=cfg(ROOT)
@@ -30,14 +35,26 @@ def main():
     check(avail>=2*1024*MiB,'low memory')
     before=json.loads(run('tailscale','serve','status','--json'))
     print('=== 1. Scanner configuration (read only) ===',flush=True)
-    # Only these numeric limit settings are printed, never configuration secrets.
+    limits={}
     try:
-        c=run('docker','exec','intranet-antivirus','clamconf','-n')
+        c=run('docker','exec','intranet-antivirus','clamconf')
         for line in c.splitlines():
-            if line.strip().startswith(('StreamMaxLength','MaxFileSize','MaxScanSize','MaxScanTime')):
-                print(line.strip(),flush=True)
+            m=re.fullmatch(r'\s*(StreamMaxLength|MaxFileSize|MaxScanSize|MaxScanTime|AlertExceedsMax)\s*(?:=\s*)?(.*?)\s*',line)
+            if not m:continue
+            k,v=m.groups()
+            v=v.strip('"')
+            # Only print known option values, never unrelated configuration.
+            if re.fullmatch(r'[0-9]+[KMGkmg]?',v):
+                factor={'k':1024,'m':1048576,'g':1073741824}.get(v[-1:].lower(),1)
+                n=int(v[:-1] if factor!=1 else v)*factor
+                limits[k]=n
+                print(k+'='+str(n),flush=True)
+            elif k=='AlertExceedsMax' and v.lower() in ('yes','no','true','false','enabled','disabled'):
+                print(k+'='+v,flush=True)
     except (subprocess.SubprocessError,OSError):
         print('Scanner configuration not available; live scan result only.',flush=True)
+    required=('StreamMaxLength','MaxFileSize','MaxScanSize')
+    print('Configured size limits reported:',all(k in limits for k in required),flush=True)
     # Temporarily extend the in-process adapter bounds, not installed source.
     clam.MAX=50*MiB
     adapters.SMOKE_MAX=50*MiB
@@ -73,13 +90,18 @@ def main():
                 # Unique scratch roots, separate key and synthetic random bytes.
                 timings=[]
                 def scan(data):
-                    t=time.monotonic(); result=scanner.scan(data)
-                    timings.append(('scan',round(time.monotonic()-t,3)))
+                    t=time.monotonic()
+                    try:result=scanner.scan(data)
+                    finally:timings.append(('scan',round(time.monotonic()-t,3)))
                     if result!='clean':raise RuntimeError('scanner did not confirm clean')
                     return True
                 storage=DurableStore(p,adapter.encrypt,adapter.decrypt,scan,require_mount=False)
                 import uuid
                 for size in SIZES:
+                    exceeded=[k for k in required if k in limits and 0<limits[k]<size*MiB]
+                    if exceeded:
+                        row={'MiB':size,'status':'FAIL','type':'ScannerConfigLimit','limits':exceeded}
+                        rows.append(row);print(json.dumps(row),flush=True);break
                     data=secrets.token_bytes(size*MiB)
                     uid,actor,eid=(str(uuid.uuid4()) for _ in range(3))
                     digest=hashlib.sha256(data).hexdigest()
@@ -100,7 +122,7 @@ def main():
                         rows.append(row);print(json.dumps(row),flush=True)
                         del recovered
                     except Exception as e:
-                        row={'MiB':size,'status':'FAIL','type':type(e).__name__,'scan_s':dict(timings).get('scan')}
+                        row={'MiB':size,'status':'FAIL','type':type(e).__name__,'stage':getattr(e,'stage',None),'scan_s':dict(timings).get('scan')}
                         rows.append(row);print(json.dumps(row),flush=True)
                         break
                     finally:del data
@@ -108,7 +130,8 @@ def main():
             subprocess.run(['gpgconf','--homedir',str(home),'--kill','gpg-agent'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=10)
     check(json.loads(run('tailscale','serve','status','--json'))==before,'Funnel changed')
     print('=== 3. Summary ===',flush=True)
-    print('Largest verified MiB:',max((r['MiB'] for r in rows if r['status']=='PASS'),default=0),flush=True)
+    print('Largest verified MiB in this run:',max((r['MiB'] for r in rows if r['status']=='PASS'),default=0),flush=True)
+    if not all(k in limits for k in required):print('NOTICE: effective scanner size configuration not fully reported; physical throughput only, not production antivirus certification.',flush=True)
     print('Peak Python RSS MiB:',round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/1024,1),flush=True)
     print('PASS: temporary synthetic files/key removed; Funnel unchanged',flush=True)
     print('NOTE: no live size limit changed; no browser or external network benchmark.',flush=True)
