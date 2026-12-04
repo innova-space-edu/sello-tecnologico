@@ -12,8 +12,10 @@ SOCKET='crealab-upload-pilot-v5.socket'
 HTTP='crealab-upload-http-pilot-v5.service'
 DROP=Path('/etc/systemd/system')/(SERVICE+'.d')/'90-crealab-scanner-address.conf'
 MOUNT=Path('/mnt/intranet-backup-disk')
+class RepairCheck(RuntimeError):pass
+
 def check(ok,msg):
-    if not ok:raise RuntimeError(msg)
+    if not ok:raise RepairCheck(msg)
 def run(*args,timeout=60):
     p=subprocess.run(args,text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout)
     if p.returncode:raise RuntimeError('command failed: '+args[0]+' '+args[1])
@@ -32,6 +34,32 @@ def atomic(path,data,mode):
     finally:
         if os.path.exists(name):os.unlink(name)
 def decode(s):return base64.urlsafe_b64decode(s+'='*(-len(s)%4))
+def choose_scanner(old,nets,ping,report=print):
+    """Prefer a unique verified endpoint in the original IPv4 subnet.
+    If it disappeared, accept only a unique reachable endpoint overall.
+    Never authorize an entire subnet, or guess between ambiguous endpoints."""
+    reachable={}
+    for name,entry in sorted(nets.items()):
+        ip=entry.get('IPAddress')
+        prefix=entry.get('IPPrefixLen')
+        try:
+            address=ipaddress.IPv4Address(ip)
+            if type(prefix) is not int or not 1<=prefix<=32:
+                raise ValueError('invalid prefix')
+            subnet=ipaddress.IPv4Network((address,prefix),strict=False)
+            if ping(str(address)):
+                reachable[str(address)]=reachable.get(str(address),False) or old in subnet
+                report('Scanner endpoint '+str(address)+'/'+str(prefix)+': PONG; original subnet='+str(old in subnet))
+            else:report('Scanner endpoint '+str(address)+': invalid PING response')
+        except (OSError,ValueError,RuntimeError) as exc:
+            report('Scanner endpoint unavailable: '+type(exc).__name__)
+    preferred=sorted(ip for ip,same in reachable.items() if same)
+    report('Reachable endpoints='+str(len(reachable))+'; original subnet matches='+str(len(preferred)))
+    if len(preferred)==1:return preferred[0]
+    check(not preferred,'multiple reachable addresses in original subnet; no changes made')
+    check(len(reachable)==1,'no unique reachable ClamAV endpoint; no changes made')
+    return next(iter(reachable))
+
 def main():
     check(os.geteuid()==0,'root required')
     check(os.path.ismount(MOUNT),'disk not mounted')
@@ -58,13 +86,7 @@ def main():
     before=json.loads(run('tailscale','serve','status','--json'))
     check(run('docker','inspect','--type','container','--format','{{.State.Running}}','intranet-antivirus')=='true','antivirus stopped')
     nets=json.loads(run('docker','inspect','--type','container','--format','{{json .NetworkSettings.Networks}}','intranet-antivirus'))
-    candidates=[]
-    for ip in sorted({n.get('IPAddress') for n in nets.values() if n.get('IPAddress')}):
-        try:
-            if ClamdScanner(ip).ping():candidates.append(ip)
-        except (OSError,ValueError,RuntimeError):pass
-    check(len(candidates)==1,'expected one reachable ClamAV address; no automatic choice')
-    ip=candidates[0]
+    ip=choose_scanner(old,nets,lambda ip:ClamdScanner(ip).ping(),lambda s:print(s,flush=True))
     check(ip!=str(old),'scanner address already matches; no repair needed')
     # Prove the configured target belongs to this container and is actually ClamAV.
     check(ClamdScanner(ip).ping(),'scanner unavailable')
@@ -75,13 +97,15 @@ def main():
     atomic(backup/'config.json',original,0o600)
     atomic(backup/'policy.txt',(str(old)+'/32\n'+deny+'\n').encode(),0o600)
     print('Recovery directory:',backup,flush=True)
-    touched=False;drop_created=False
+    stopped=False;config_changed=False;drop_created=False
     try:
         # Stop only the idle pilot socket, not the antivirus or legacy reader.
-        touched=True
+        check(prop(SERVICE,'ActiveState')=='inactive','broker became active before repair')
         run('systemctl','stop',SOCKET)
+        stopped=True
         check(prop(SERVICE,'ActiveState')=='inactive','broker became active; abort')
         new={**d,'scanner_ip':ip}
+        config_changed=True
         atomic(CFG,(json.dumps(new,separators=(',',':'))+'\n').encode(),stat.S_IMODE(st.st_mode))
         DROP.parent.mkdir(mode=0o755,exist_ok=True)
         check(not DROP.exists() and not DROP.is_symlink(),'drop-in appeared concurrently')
@@ -118,7 +142,7 @@ def main():
         print('PASS: real HTTP -> sandboxed broker -> ClamAV -> GPG -> two copies -> signed receipt',flush=True)
         print('PASS: existing services and Funnel unchanged; 1 MiB limit retained',flush=True)
     except BaseException:
-        if touched:
+        if config_changed or drop_created:
             print('ROLLBACK: restoring previous pilot policy and configuration',flush=True)
             run('systemctl','stop',SOCKET)
             run('systemctl','stop',SERVICE)
@@ -129,13 +153,16 @@ def main():
             run('systemctl','start',SOCKET)
             check(prop(SOCKET,'ActiveState')=='active','rollback socket failed')
             print('PASS: previous config and socket restored; stale IP still requires repair',flush=True)
+        elif stopped:
+            run('systemctl','start',SOCKET)
+            print('PASS: socket restored without config changes',flush=True)
         raise
     print('PASS: V8.3 persistent pilot repair; one synthetic upload retained',flush=True)
     print('NOTE: fixed address survives service restart, but must be reconciled after another Docker IP change.',flush=True)
 if __name__=='__main__':
     try:main()
     except Exception as e:
-        print('FAIL: '+type(e).__name__,flush=True)
+        print('FAIL: '+type(e).__name__+((' — '+str(e)) if isinstance(e,RepairCheck) else ''),flush=True)
         import traceback
         for f in traceback.extract_tb(e.__traceback__):print(f'{Path(f.filename).name}:{f.lineno} {f.name}',flush=True)
         raise SystemExit(1)
