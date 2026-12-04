@@ -1,6 +1,7 @@
 'use client'
 
 import { createClient } from '@/lib/supabase'
+import { isLocalReference } from '@/lib/innova-storage/local-v1-client'
 import Sidebar from '@/components/Sidebar'
 import Link from 'next/link'
 import { useEffect, useMemo, useState } from 'react'
@@ -98,7 +99,8 @@ function usuarioEmailDe(ev: any): string {
   return String(ev.profiles?.email ?? '').trim()
 }
 
-function evidenciaMigrada(id: string): boolean {
+function evidenciaMigrada(id: string, url?: unknown): boolean {
+  if (isLocalReference(url)) return true
   return process.env.NEXT_PUBLIC_INNOVA_STORAGE_DELL_ENABLED === 'true' &&
     [process.env.NEXT_PUBLIC_INNOVA_STORAGE_DELL_PILOT_EVIDENCE_ID || '',
       ...(process.env.NEXT_PUBLIC_INNOVA_STORAGE_DELL_EVIDENCE_IDS || '').split(',')]
@@ -106,7 +108,7 @@ function evidenciaMigrada(id: string): boolean {
 }
 
 function esImagen(ev: any): boolean {
-  return !evidenciaMigrada(ev.id) && Boolean(ev.file_url) && (ev.file_type?.startsWith('image/') || ev.type === 'foto')
+  return !evidenciaMigrada(ev.id, ev.file_url) && Boolean(ev.file_url) && (ev.file_type?.startsWith('image/') || ev.type === 'foto')
 }
 
 function rankNivel(nivel: string): number {
@@ -361,7 +363,7 @@ export default function EvidenciasPage() {
 
           <div className="flex gap-1 shrink-0">
             <Link href={`/evidencias/${ev.id}`} title="Ver" className="p-2 rounded-lg text-blue-700 hover:bg-blue-50">👁️</Link>
-            {ev.file_url && (evidenciaMigrada(ev.id)
+            {ev.file_url && (evidenciaMigrada(ev.id, ev.file_url)
               ? <Link href={`/evidencias/${ev.id}`} title="Abrir archivo privado" className="p-2 rounded-lg text-emerald-700 hover:bg-emerald-50">⬇️</Link>
               : <a href={ev.file_url} target="_blank" rel="noopener noreferrer" title="Abrir archivo" className="p-2 rounded-lg text-emerald-700 hover:bg-emerald-50">⬇️</a>)}
             {(ev.created_by === userId || !esEstudiante) && <Link href={`/evidencias/${ev.id}/editar`} title="Editar" className="p-2 rounded-lg text-slate-600 hover:bg-slate-100">✏️</Link>}

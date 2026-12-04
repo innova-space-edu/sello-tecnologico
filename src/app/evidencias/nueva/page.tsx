@@ -3,6 +3,10 @@ import Sidebar from '@/components/Sidebar'
 import { createClient } from '@/lib/supabase'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useState, useEffect, useRef, Suspense } from 'react'
+import { createUploadTasks, runUploadQueue, DELL_UPLOAD_MAX_BYTES, DELL_UPLOAD_MAX_FILES, type UploadTask } from '@/lib/innova-storage/dell-upload-client'
+
+// Disabled unless explicitly enabled in the dedicated preview environment.
+const DELL_PILOT = process.env.NEXT_PUBLIC_INNOVA_DELL_UPLOAD_PILOT === 'true'
 
 const TIPOS = ['documento', 'foto', 'video', 'enlace', 'presentación', 'código']
 
@@ -20,6 +24,11 @@ function NuevaEvidenciaForm() {
   const fileRef = useRef<HTMLInputElement>(null)
   const [loading, setLoading] = useState(false)
   const [uploadProgress, setUploadProgress] = useState(0)
+  const [dellFiles, setDellFiles] = useState<File[]>([])
+  const [dellTasks, setDellTasks] = useState<UploadTask[]>([])
+  const [dellError, setDellError] = useState('')
+  const batchRef = useRef<{ projectId: string; tasks: UploadTask[] } | null>(null)
+  const busyRef = useRef(false)
   const [proyectos, setProyectos] = useState<any[]>([])
   const [archivoSeleccionado, setArchivoSeleccionado] = useState<File | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
@@ -62,6 +71,18 @@ function NuevaEvidenciaForm() {
   const proyectoSeleccionado = proyectos.find(p => p.id === form.project_id)
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (DELL_PILOT) {
+      if (busyRef.current || batchRef.current) return
+      const selected = Array.from(e.target.files ?? [])
+      e.target.value = ''
+      setDellError('')
+      if (selected.length > DELL_UPLOAD_MAX_FILES || selected.some(f => !f.size || f.size > DELL_UPLOAD_MAX_BYTES)) {
+        setDellError('Piloto Dell: hasta 10 archivos, máximo '+(DELL_UPLOAD_MAX_BYTES/1048576)+' MiB por archivo.')
+        return
+      }
+      setDellFiles(selected)
+      return
+    }
     const file = e.target.files?.[0]
     if (!file) return
     setArchivoSeleccionado(file)
@@ -74,6 +95,43 @@ function NuevaEvidenciaForm() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (DELL_PILOT && (dellFiles.length || batchRef.current)) {
+      if (busyRef.current) return
+      busyRef.current = true
+      setLoading(true)
+      setDellError('')
+      try {
+        if (!batchRef.current) {
+          if (!form.project_id) throw Error('Selecciona un proyecto.')
+          const { project_id, tags, ...fields } = form
+          const tasks = createUploadTasks(dellFiles, {
+            ...fields, drive_url: fields.drive_url || null,
+            tags: tags ? tags.split(',').map(t => t.trim()).filter(Boolean) : [],
+            steam_phase_key: steamPhase || null,
+            steam_requirement_key: steamRequirement || null,
+            steam_version_number: steamVersion ? Number(steamVersion) : null,
+          })
+          batchRef.current = { projectId: project_id, tasks }
+          setDellTasks(tasks.map(t => ({...t})))
+        }
+        const batch = batchRef.current
+        const done = await runUploadQueue(batch.tasks, batch.projectId, (index, task) => {
+          setDellTasks(prev => prev.map((t, i) => i === index ? task : t))
+        })
+        if (done) {
+          batchRef.current = null
+          router.push(returnTo || '/evidencias')
+        } else {
+          setDellError('La carga se detuvo. Reintenta los pendientes sin volver a subir las evidencias confirmadas.')
+        }
+      } catch (err) {
+        setDellError(err instanceof Error ? err.message : 'No se pudo guardar la evidencia.')
+      } finally {
+        busyRef.current = false
+        setLoading(false)
+      }
+      return
+    }
     setLoading(true)
 
     // Validar que haya proyecto seleccionado
@@ -173,6 +231,7 @@ function NuevaEvidenciaForm() {
 
         <form onSubmit={handleSubmit} className="space-y-6 max-w-3xl">
 
+          <fieldset disabled={DELL_PILOT && (loading || dellTasks.length > 0)} className="space-y-6 min-w-0">
           {/* Sección básica */}
           <div className="bg-white rounded-xl shadow-sm p-6">
             <h2 className="font-semibold text-blue-900 mb-4">📋 Información básica</h2>
@@ -255,6 +314,30 @@ function NuevaEvidenciaForm() {
           {/* Subida de archivo */}
           <div className="bg-white rounded-xl shadow-sm p-6">
             <h2 className="font-semibold text-blue-900 mb-4">📁 Archivo</h2>
+            {DELL_PILOT ? (
+              <div className="space-y-3">
+                <p className="text-sm text-gray-600">Piloto de almacenamiento Dell. Cada archivo se guarda como una evidencia independiente. Hasta 10 archivos, {DELL_UPLOAD_MAX_BYTES/1048576} MiB por archivo.</p>
+                <button type="button" disabled={loading || dellTasks.length > 0} onClick={() => fileRef.current?.click()}
+                  className="w-full border-2 border-dashed border-blue-200 rounded-xl p-6 text-blue-700 hover:bg-blue-50 disabled:opacity-50">
+                  Seleccionar archivos
+                </button>
+                <input ref={fileRef} type="file" multiple className="hidden" onChange={handleFileChange} />
+                {dellFiles.map((file, i) => {
+                  const task = dellTasks[i]
+                  const status = task ? ({pending:'Pendiente',hashing:'Verificando',authorizing:'Autorizando',uploading:'Enviando al Dell',publishing:'Registrando evidencia',complete:'Guardado',error:'Requiere reintento'}[task.stage]) : 'Pendiente'
+                  return <div key={i} className="border rounded-lg p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0"><p className="text-sm font-medium truncate">{file.name}</p><p className="text-xs text-gray-500">{formatSize(file.size)} · {status}</p></div>
+                      {!task && <button type="button" disabled={loading} className="text-xs text-red-600" onClick={() => setDellFiles(old => old.filter((_, j) => j !== i))}>Quitar</button>}
+                    </div>
+                    {task && <div className="h-2 bg-gray-100 rounded-full overflow-hidden"><div className={task.stage === 'complete' ? 'bg-green-600 h-full' : 'bg-blue-600 h-full'} style={{width: task.progress + '%'}} /></div>}
+                    {task?.error && <p className="text-sm text-red-700">{task.error}</p>}
+                  </div>
+                })}
+                {dellTasks.length > 0 && <p className="text-xs text-gray-600">Los reintentos conservan la autorización y los datos originales de este lote. No cierres la página hasta confirmar la operación.</p>}
+                {dellError && <p role="alert" className="text-sm text-red-700">{dellError}</p>}
+              </div>
+            ) : <>
             <div
               onClick={() => fileRef.current?.click()}
               className="border-2 border-dashed border-blue-200 rounded-xl p-8 text-center cursor-pointer hover:border-blue-400 hover:bg-blue-50 transition-all">
@@ -294,6 +377,7 @@ function NuevaEvidenciaForm() {
               accept="image/*,video/*,.pdf,.doc,.docx,.ppt,.pptx,.py,.js,.ts,.html,.css,.json,.zip,.txt"
               onChange={handleFileChange}
             />
+            </>}
 
             <div className="mt-4">
               <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -348,7 +432,7 @@ function NuevaEvidenciaForm() {
           </div>
 
           {/* Barra de progreso */}
-          {loading && uploadProgress > 0 && (
+          {loading && uploadProgress > 0 && !(DELL_PILOT && dellFiles.length) && (
             <div className="bg-white rounded-xl shadow-sm p-4">
               <div className="flex justify-between text-xs text-gray-500 mb-1">
                 <span>Subiendo archivo...</span>
@@ -361,13 +445,14 @@ function NuevaEvidenciaForm() {
             </div>
           )}
 
+          </fieldset>
           {/* Botones */}
           <div className="flex gap-3">
             <button type="submit" disabled={loading}
               className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-8 py-3 rounded-xl transition-colors disabled:opacity-50">
-              {loading ? 'Guardando...' : '💾 Guardar evidencia'}
+              {loading ? 'Guardando...' : DELL_PILOT && dellTasks.length ? 'Reintentar pendientes' : DELL_PILOT && dellFiles.length > 1 ? 'Guardar evidencias' : '💾 Guardar evidencia'}
             </button>
-            <button type="button" onClick={() => router.push(returnTo || '/evidencias')}
+            <button type="button" disabled={loading} onClick={() => { if (batchRef.current && !window.confirm('Hay cargas pendientes. Si sales, no se conservará el reintento de este lote. ¿Salir?')) return; router.push(returnTo || '/evidencias') }}
               className="border border-gray-300 text-gray-600 px-6 py-3 rounded-xl hover:bg-gray-50 transition-colors">
               Cancelar
             </button>
