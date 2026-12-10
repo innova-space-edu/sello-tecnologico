@@ -385,7 +385,7 @@ function evaluateExpression(sheet: SheetData, raw: string, visited: Set<string>)
   if (name === 'SUMAPRODUCTO' || name === 'SUMPRODUCT') {
     const ranges = args.map((arg) => rangeValues(sheet, arg, visited))
     if (!ranges.length || ranges.some((range) => range.length !== ranges[0].length)) return undefined
-    return ranges[0].reduce((sum, _, index) => sum + ranges.reduce((product, range) => product * toNumber(range[index]), 1), 0)
+    return ranges[0].reduce<number>((sum, _, index) => sum + ranges.reduce((product, range) => product * toNumber(range[index]), 1), 0)
   }
 
   if (name === 'CONTAR.SI' || name === 'COUNTIF') {

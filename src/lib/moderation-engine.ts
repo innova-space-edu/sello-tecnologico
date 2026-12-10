@@ -206,7 +206,7 @@ export function normalizeForModeration(value: string) {
     .trim()
 }
 
-function tokenize(normalized: string) {
+function tokenize(normalized: string): string[] {
   return normalized.match(/[a-zñ0-9]+/g) ?? []
 }
 

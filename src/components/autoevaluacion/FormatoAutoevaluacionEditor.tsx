@@ -54,7 +54,7 @@ function createBlankQuestion(section: string): EditableQuestion {
   }
 }
 
-function getInitialQuestions(mode: Props['mode'], initialFormat?: Props['initialFormat']) {
+function getInitialQuestions(mode: Props['mode'], initialFormat?: Props['initialFormat']): EditableQuestion[] {
   if (mode === 'edit' && initialFormat?.questions?.length) return initialFormat.questions.map(questionToEditable)
   if (mode === 'copy') return AUTOEVALUACION_QUESTIONS.map(questionToEditable)
   return [

@@ -38,7 +38,8 @@ function answersFor(row: Row) {
 }
 
 function buildQuestionMetrics(rows: Row[]) {
-  const map = new Map<string, any>()
+  type Accumulator = { id: string; prompt: string; type: string; section: string; answered: number; total: number; values: number[]; options: Map<string, number>; samples: string[] }
+  const map = new Map<string, Accumulator>()
   for (const row of rows) {
     const questions = questionsFor(row)
     const answers = answersFor(row)
@@ -46,6 +47,7 @@ function buildQuestionMetrics(rows: Row[]) {
       const key = `${question.id}:${question.prompt}`
       if (!map.has(key)) map.set(key, { id: key, prompt: question.prompt, type: question.type, section: question.section, answered: 0, total: rows.length, values: [] as number[], options: new Map<string, number>(), samples: [] as string[] })
       const metric = map.get(key)
+      if (!metric) continue
       const value = answers[question.id]
       if (value === null || value === undefined || value === '' || (Array.isArray(value) && value.length === 0)) continue
       metric.answered += 1
@@ -72,7 +74,7 @@ function buildQuestionMetrics(rows: Row[]) {
     answered: metric.answered,
     total: metric.total,
     average: metric.values.length > 0 ? metric.values.reduce((total: number, value: number) => total + value, 0) / metric.values.length : null,
-    options: Array.from(metric.options.entries()).map(([label, count]) => ({ label, count: count as number, percent: metric.answered > 0 ? ((count as number) / metric.answered) * 100 : 0 })),
+    options: Array.from(metric.options.entries()).map(([label, count]) => ({ label, count, percent: metric.answered > 0 ? (count / metric.answered) * 100 : 0 })),
     samples: metric.samples.slice(0, 6),
   }))
 }

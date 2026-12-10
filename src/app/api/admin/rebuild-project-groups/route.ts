@@ -1,15 +1,10 @@
-import { createClient } from '@supabase/supabase-js'
+import { createAdminSupabaseClient } from '@/lib/supabase-admin'
 import { createServerSupabaseClient } from '@/lib/supabase-server'
-import { NextRequest, NextResponse } from 'next/server'
-import { buildGroupSignature, normalizeText, extractMemberName } from '@/lib/project-groups'
+import { NextResponse } from 'next/server'
+import { buildGroupSignature, extractMemberName } from '@/lib/project-groups'
 
-const supabaseAdmin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!,
-  { auth: { autoRefreshToken: false, persistSession: false } }
-)
 
-export async function POST(req: NextRequest) {
+export async function POST() {
   try {
     const supabase = await createServerSupabaseClient()
     const { data: { user } } = await supabase.auth.getUser()
@@ -23,6 +18,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Obtener todos los proyectos con curso e integrantes
+    const supabaseAdmin = createAdminSupabaseClient()
     const { data: projects, error: errProjects } = await supabaseAdmin
       .from('projects')
       .select('id, title, course_id, integrantes_roles, owner_id, group_id')
@@ -100,8 +96,8 @@ export async function POST(req: NextRequest) {
         // Actualizar el proyecto con el group_id
         await supabaseAdmin.from('projects').update({ group_id: groupId }).eq('id', p.id)
         actualizados++
-      } catch (e: any) {
-        console.error(`[rebuild] Error en proyecto ${p.id}:`, e.message)
+      } catch (e: unknown) {
+        console.error(`[rebuild] Error en proyecto ${p.id}:`, e instanceof Error ? e.message : "Error interno")
         errores++
       }
     }
@@ -114,7 +110,7 @@ export async function POST(req: NextRequest) {
       errores,
       mensaje: `Migración completa: ${actualizados} proyectos vinculados a grupos, ${omitidos} omitidos, ${errores} errores.`,
     })
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 })
+  } catch (err: unknown) {
+    return NextResponse.json({ error: err instanceof Error ? err.message : "Error interno" }, { status: 500 })
   }
 }

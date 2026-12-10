@@ -1,12 +1,7 @@
-import { createClient } from '@supabase/supabase-js'
+import { createAdminSupabaseClient } from '@/lib/supabase-admin'
 import { createServerSupabaseClient } from '@/lib/supabase-server'
 import { NextRequest, NextResponse } from 'next/server'
 
-const supabaseAdmin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!,
-  { auth: { autoRefreshToken: false, persistSession: false } }
-)
 
 export async function POST(req: NextRequest) {
   try {
@@ -18,6 +13,7 @@ export async function POST(req: NextRequest) {
     if (!invitacionId) return NextResponse.json({ error: 'invitacionId requerido' }, { status: 400 })
 
     // Obtener la invitación
+    const supabaseAdmin = createAdminSupabaseClient()
     const { data: inv } = await supabaseAdmin
       .from('project_invitations')
       .select('*, projects(*), courses(name)')
@@ -87,7 +83,7 @@ export async function POST(req: NextRequest) {
     }).eq('id', invitacionId)
 
     return NextResponse.json({ ok: true, proyectoId: nuevoCopia.id })
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 })
+  } catch (err: unknown) {
+    return NextResponse.json({ error: err instanceof Error ? err.message : "Error interno" }, { status: 500 })
   }
 }

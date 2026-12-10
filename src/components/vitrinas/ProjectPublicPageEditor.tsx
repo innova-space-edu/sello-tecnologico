@@ -465,7 +465,7 @@ export default function ProjectPublicPageEditor({ projectId }: { projectId: stri
         setAssets((currentAssets ?? []) as Asset[])
       } else if (proyecto) {
         const baseSlug = `${slugify(proyecto.title)}-${Math.random().toString(36).slice(2, 7)}`
-        setForm(prev => ({ ...prev, title: proyecto.title, slug: baseSlug, hero_badge: proyecto.courses?.name ?? '' }))
+        setForm(prev => ({ ...prev, title: proyecto.title, slug: baseSlug, hero_badge: ((courses: { name?: string | null } | { name?: string | null }[] | null | undefined) => (Array.isArray(courses) ? courses[0]?.name : courses?.name) ?? '')(proyecto.courses) }))
       }
 
       setLoading(false)
