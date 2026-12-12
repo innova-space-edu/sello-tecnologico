@@ -1,4 +1,5 @@
 'use client'
+import { evidenceFileHref } from '@/lib/innova-storage/local-pilot'
 import { useState } from 'react'
 
 // ── Constantes institucionales (modificar aquí si cambia el colegio) ─────────
@@ -403,7 +404,7 @@ export default function ExportProyectoPDF({ proyecto, evidencias = [], curso }: 
             ['Reflexion sobre el aprendizaje',ev.reflexion_aprendizaje],
             ['Fecha de subida',               ev.created_at ? new Date(ev.created_at).toLocaleDateString('es-CL') : null],
           ]
-          if (ev.file_url) evCampos.push(['URL / Enlace al archivo', ev.file_url])
+          if (ev.file_url) evCampos.push(['URL / Enlace al archivo', evidenceFileHref(ev.id, ev.file_url)?.startsWith('/') ? window.location.origin + evidenceFileHref(ev.id, ev.file_url) : ev.file_url])
 
           for (const [label, rawValue] of evCampos) {
             const isEmpty = !rawValue || rawValue === ''
