@@ -3,7 +3,7 @@
 Production API authorization and bounded reads precede Storage API removal.
 No R2 deletion, no evidence or registry mutation; retain encrypted backups.
 """
-import importlib.util, subprocess, fcntl, getpass, hashlib, json, os, pathlib, re, signal, stat, sys, urllib.request, urllib.parse, urllib.error
+import base64, time, importlib.util, subprocess, fcntl, getpass, hashlib, json, os, pathlib, re, signal, stat, sys, urllib.request, urllib.parse, urllib.error
 ROWS = [
   [
     "6eaf54f1-25b7-4be9-a7ac-d3e9db241a1a",
@@ -102,7 +102,17 @@ def login(c,email,password):
     data=json_request(BASE+"/auth/v1/token?grant_type=password",{"apikey":c["public_key"]},"POST",{"email":email,"password":password})
     token=data.get("access_token","")
     require(re.fullmatch(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+",token) and len(token)<=8192,"Invalid session")
-    return token
+    # Reproduce the normal SSR session cookie from this real password login.
+    # The existing proxy must still verify account status; do not bypass it.
+    data.setdefault("expires_at",int(time.time())+int(data["expires_in"]))
+    require(isinstance(data.get("refresh_token"),str) and isinstance(data.get("user"),dict),"Incomplete authenticated session")
+    return token,session_cookie(data)
+def session_cookie(session):
+    name="sb-xfleqorozycfdmefdejs-auth-token"
+    encoded="base64-"+base64.urlsafe_b64encode(json.dumps(session,separators=(",",":"),ensure_ascii=False).encode()).decode().rstrip("=")
+    require(len(encoded)<=20000,"Unexpected session size")
+    if len(encoded)<=3180:return name+"="+encoded
+    return "; ".join(name+"."+str(i//3180)+"="+encoded[i:i+3180] for i in range(0,len(encoded),3180))
 def logout(c,token):
     try:
         with open_request(BASE+"/auth/v1/logout?scope=local",{"apikey":c["public_key"],"Authorization":"Bearer "+token},"POST",b""):pass
@@ -165,13 +175,21 @@ def verify_copies(b,sup,r2):
             if s in sup:
                 require(s in index and sup[s]["size"]==size and index[s]["size"]==size and index[s]["sha256"]==sha and b.fp(sup[s])==index[s]["fingerprint"],"Supabase version changed")
     print("PASS: certified catalog fingerprints and encrypted copies; no repeated cloud downloads",flush=True)
-def app_ticket(eid,size,mime,token):
+def app_ticket(eid,size,mime,token,cookie):
     url=APP+"/api/innova-storage/authorize/"+eid
-    data=json_request(url,{"Authorization":"Bearer "+token},"POST")
+    data=json_request(url,{"Authorization":"Bearer "+token,"Cookie":cookie},"POST")
     media=data.get("url","")
     require(re.fullmatch(re.escape(PUBLIC+"/v1/evidences/"+eid+"/media/")+r"[A-Za-z0-9_-]{43}",media) and data.get("expires_in")==300 and data.get("size_bytes")==size and data.get("mime_type")==mime,"Production route did not return expected Dell ticket")
     range_read(media,size)
     return media
+def anonymous_app_check(eid):
+    url=APP+"/api/innova-storage/authorize/"+eid
+    try:
+        with open_request(url,method="POST") as res:got=res.status;location=res.headers.get("Location","")
+    except urllib.error.HTTPError as e:
+        got=e.code;location=e.headers.get("Location","");e.close()
+    # Next.js proxy redirects a cookie-less session to login before the handler.
+    require(got==401 or (got==307 and urllib.parse.urljoin(APP,location)==APP+"/login"),"Unexpected anonymous response: HTTP "+str(got))
 def archive_check(c,index):
     h={"apikey":c["secret_key"]}
     rows=json_request(table_url("portfolio_archive_items",{"source_table":"eq.evidences","source_id":"in.("+",".join(index)+")","select":"source_id,owner_id,source_deleted,snapshot","limit":"10"}),h)
@@ -207,16 +225,16 @@ def main():
         verify_copies(b,sup,r2)
         present=[key for _,key,_,_ in ROWS if ("supabase","evidencias",key) in sup]
         for eid,_,_,_ in ROWS:
-            expect_status(APP+"/api/innova-storage/authorize/"+eid,401,method="POST")
+            anonymous_app_check(eid)
         print("PASS: production routes enabled; anonymous access denied 9/9",flush=True)
         token=None
         try:
             for offset in range(0,9,3):
                 if token:logout(c,token);token=None
-                token=login(c,email,password)
+                token,cookie=login(c,email,password)
                 user_precheck(c,token,index)
                 for i,(eid,key,size,sha) in enumerate(ROWS[offset:offset+3],offset+1):
-                    last_media=app_ticket(eid,size,index[eid]["mime_type"],token)
+                    last_media=app_ticket(eid,size,index[eid]["mime_type"],token,cookie)
                     last_size=size
                     print(f"PASS production {i}/9: authorized Dell ticket + HTTPS 206",flush=True)
             del email,password
@@ -244,12 +262,12 @@ def main():
             require(registry(c)==index,"Registry changed after removal")
             archive_check(c,index)
             # Fresh fourth ticket in the last session, not a cached legacy URL.
-            eid,_,size,_=ROWS[-1];app_ticket(eid,size,index[eid]["mime_type"],token)
+            eid,_,size,_=ROWS[-1];app_ticket(eid,size,index[eid]["mime_type"],token,cookie)
             print("PASS: 9 originals absent from Supabase, R2 and Dell preserved, production reader working after removal.",flush=True)
         finally:
             if token:logout(c,token)
 if __name__=="__main__":
     try:main()
     except KeyboardInterrupt:print("FAIL: interrupted; inspect inventory before retry",file=sys.stderr);sys.exit(1)
-    except urllib.error.HTTPError as e:print("FAIL: HTTP "+str(e.code),file=sys.stderr);sys.exit(1)
+    except urllib.error.HTTPError as e:print("FAIL: HTTP "+str(e.code)+(" (session redirect; production proxy denied access)" if e.code==307 else ""),file=sys.stderr);sys.exit(1)
     except Exception as e:print("FAIL: "+(str(e) if isinstance(e,RuntimeError) else type(e).__name__),file=sys.stderr);sys.exit(1)
