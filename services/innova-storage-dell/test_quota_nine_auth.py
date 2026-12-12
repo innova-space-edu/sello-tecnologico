@@ -45,5 +45,8 @@ class Tests(unittest.TestCase):
  def test_archive_wrong_owner(self):self.row=None;self.uid=AUTHOR;self.archive['owner_id']=U;self.denied(404)
  def test_archive_wrong_bytes(self):self.row=None;self.uid=AUTHOR;self.archive['snapshot']['file_size']=10;self.denied(404)
  def test_replacement_no_collaborator(self):self.row['file_url']='new';self.denied(404)
+ def test_archive_replaced_snapshot(self):
+    self.row=None;self.uid=AUTHOR;self.archive['snapshot']['file_url']='replacement';self.archive['snapshot']['file_size']=12
+    self.assertEqual(self.run_auth()['sha256'],self.reg['sha256'])
  def test_missing_archive(self):self.row=None;self.uid=AUTHOR;self.archive=None;self.denied(404)
 if __name__=='__main__':unittest.main(verbosity=2)
