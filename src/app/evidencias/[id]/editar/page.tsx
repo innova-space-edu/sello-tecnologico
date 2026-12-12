@@ -1,6 +1,7 @@
 'use client'
 import Sidebar from '@/components/Sidebar'
 import { createClient } from '@/lib/supabase'
+import { isLocalReference } from '@/lib/innova-storage/local-v1-client'
 import { useRouter, useParams } from 'next/navigation'
 import { useState, useEffect, useRef } from 'react'
 
@@ -20,6 +21,7 @@ export default function EditarEvidenciaPage() {
   const [proyectos, setProyectos] = useState<any[]>([])
   const [archivoSeleccionado, setArchivoSeleccionado] = useState<File | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
+  const [localLocked, setLocalLocked] = useState(true)
   const [form, setForm] = useState({
     title: '',
     description: '',
@@ -61,6 +63,9 @@ export default function EditarEvidenciaPage() {
         return
       }
 
+      setLocalLocked(isLocalReference(ev.file_url))
+      setArchivoSeleccionado(null)
+      setPreview(null)
       setForm({
         title: ev.title ?? '',
         description: ev.description ?? '',
@@ -84,6 +89,7 @@ export default function EditarEvidenciaPage() {
   const proyectoSeleccionado = proyectos.find(p => p.id === form.project_id)
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (localLocked) return
     const file = e.target.files?.[0]
     if (!file) return
     if (file.size > MAX_FILE_SIZE) {
@@ -112,6 +118,7 @@ export default function EditarEvidenciaPage() {
     let file_type = null
     let file_size = null
 
+    if (localLocked && archivoSeleccionado) { setLoading(false); return }
     if (archivoSeleccionado) {
       const ext = archivoSeleccionado.name.split('.').pop()
       const path = `${user?.id}/${Date.now()}.${ext}`
@@ -142,7 +149,7 @@ export default function EditarEvidenciaPage() {
       title: form.title,
       description: form.description,
       type: form.type,
-      project_id: form.project_id || null,
+      ...(!localLocked ? {project_id: form.project_id || null} : {}),
       drive_url: form.drive_url || null,
       tags: tagsArray,
       reflexion_aprendizaje: form.reflexion_aprendizaje || null,
@@ -245,7 +252,7 @@ export default function EditarEvidenciaPage() {
                   {/* Selector de proyecto con curso */}
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">Proyecto</label>
-                    <select value={form.project_id} onChange={e => setForm({...form, project_id: e.target.value})}
+                    <select disabled={localLocked} value={form.project_id} onChange={e => setForm({...form, project_id: e.target.value})}
                       className="w-full border border-gray-300 rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400">
                       <option value="">Sin proyecto</option>
                       {proyectos.map(p => (
@@ -281,7 +288,8 @@ export default function EditarEvidenciaPage() {
 
               {/* Archivo */}
               <div className="bg-white rounded-xl shadow-sm p-6">
-                <h2 className="font-semibold text-blue-900 mb-4">📁 Reemplazar archivo (opcional)</h2>
+                <h2 className="font-semibold text-blue-900 mb-4">📁 Archivo</h2>
+                {localLocked ? <p className="text-sm text-slate-600">El archivo Dell y su proyecto se conservan. El reemplazo aún no está habilitado.</p> : <>
                 <div
                   onClick={() => fileRef.current?.click()}
                   className="border-2 border-dashed border-blue-200 rounded-xl p-8 text-center cursor-pointer hover:border-blue-400 hover:bg-blue-50 transition-all">
@@ -321,6 +329,7 @@ export default function EditarEvidenciaPage() {
                   accept="image/*,video/*,.pdf,.doc,.docx,.ppt,.pptx,.py,.js,.ts,.html,.css,.json,.zip,.txt"
                   onChange={handleFileChange}
                 />
+                </>}
 
                 <div className="mt-4">
                   <label className="block text-sm font-medium text-gray-700 mb-1">

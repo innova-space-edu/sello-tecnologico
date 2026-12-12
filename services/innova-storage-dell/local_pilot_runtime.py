@@ -23,6 +23,15 @@ PILOT_IDS=frozenset((
     '4e7ccea7-3f90-4f3f-bf07-0ce8b127c3cc',
     'e0d7fa0e-462f-4d3e-b439-11067c5a0b3c',
     '35128210-7c7c-42c9-bec8-113b068fa02c',
+    '6eaf54f1-25b7-4be9-a7ac-d3e9db241a1a',
+    '78570e09-2a95-47a7-844e-45ae6b2ed224',
+    'ffd596aa-a7af-4aa4-a335-577388e54661',
+    'dd945382-7d6f-4a03-af86-90363a507d93',
+    'f881bf71-2eb4-4adc-9758-de17edb2e8b9',
+    '868b1428-0978-4dc9-ab32-af899f55570a',
+    'a30f2f96-5db1-4ee3-bce7-f31315812643',
+    '468c2b98-90da-4bfe-981e-39fda95fd803',
+    'd3b19b72-24db-41a0-a668-4d4c5f93b8fa',
 ))
 def load_config():
     p=Path(CONFIG)

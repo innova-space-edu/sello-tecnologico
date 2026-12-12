@@ -1,12 +1,7 @@
-import { createClient } from '@supabase/supabase-js'
+import { createAdminSupabaseClient } from '@/lib/supabase-admin'
 import { createServerSupabaseClient } from '@/lib/supabase-server'
 import { NextRequest, NextResponse } from 'next/server'
 
-const supabaseAdmin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!,
-  { auth: { autoRefreshToken: false, persistSession: false } }
-)
 
 export async function DELETE(req: NextRequest) {
   try {
@@ -32,6 +27,7 @@ export async function DELETE(req: NextRequest) {
     if (target?.role === 'admin')
       return NextResponse.json({ error: 'No se puede eliminar a otro administrador' }, { status: 403 })
 
+    const supabaseAdmin = createAdminSupabaseClient()
     await supabaseAdmin.from('messages').delete().eq('sender_id', userId)
     await supabaseAdmin.from('messages').delete().eq('receiver_id', userId)
     await supabaseAdmin.from('flagged_messages').delete().eq('sender_id', userId)
@@ -44,7 +40,7 @@ export async function DELETE(req: NextRequest) {
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
     return NextResponse.json({ ok: true })
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 })
+  } catch (err: unknown) {
+    return NextResponse.json({ error: err instanceof Error ? err.message : "Error interno" }, { status: 500 })
   }
 }

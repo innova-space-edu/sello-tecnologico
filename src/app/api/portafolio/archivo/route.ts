@@ -10,7 +10,7 @@ const fail = (error: string, status: number) => NextResponse.json({ error }, { s
 export async function GET(request: NextRequest) {
   const owner = request.nextUrl.searchParams.get('owner')
   const auth = await authorizeArchiveAccess(owner)
-  if ('error' in auth) return fail(auth.error, auth.status)
+  if ('error' in auth) return fail(auth.error ?? 'Acceso no disponible.', auth.status ?? 503)
   const params = request.nextUrl.searchParams
   const category = params.get('category') || 'todos'
   if (!isArchiveCategory(category)) return fail('Categoría inválida.', 400)

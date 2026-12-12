@@ -6,10 +6,13 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from local_read_auth import Denied, media_type, JWT
+from local_capacity import LIMIT
 
 ROUTE=re.compile(r'/v1/evidences/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/content')
 TICKET_ROUTE=re.compile(r'/v1/evidences/([0-9a-f-]{36})/ticket')
 MEDIA_ROUTE=re.compile(r'/v1/evidences/([0-9a-f-]{36})/media/([A-Za-z0-9_-]{43})')
+SIGNED_ROUTE=re.compile(r'/v1/local-v1/evidences/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/content')
+READ_GRANT=re.compile(r'[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+')
 MAX=100_000_000
 
 def parse_range(value,size):
@@ -52,7 +55,10 @@ class BoundedServer(ThreadingHTTPServer):
         # Never emit request headers, token, path, or exception text.
         pass
 
-def make_handler(authorize,read,origins=(),transfers=2,tickets=None,authorize_metadata=None):
+def make_handler(authorize,read,origins=(),transfers=2,tickets=None,authorize_metadata=None,*,signed=False):
+    if signed and (tickets is not None or authorize_metadata is not None):raise ValueError('signed read requires header authorization')
+    route_pattern=SIGNED_ROUTE if signed else ROUTE
+    limit=LIMIT if signed else MAX
     slots=threading.BoundedSemaphore(transfers)
     origins=frozenset(origins)
     class Handler(BaseHTTPRequestHandler):
@@ -76,20 +82,24 @@ def make_handler(authorize,read,origins=(),transfers=2,tickets=None,authorize_me
             for k,v in headers:self.send_header(k,v)
             self.end_headers()
         def do_OPTIONS(self):
-            route=ROUTE.fullmatch(self.path) or (tickets is not None and (TICKET_ROUTE.fullmatch(self.path) or MEDIA_ROUTE.fullmatch(self.path)))
+            route=route_pattern.fullmatch(self.path) or (tickets is not None and (TICKET_ROUTE.fullmatch(self.path) or MEDIA_ROUTE.fullmatch(self.path)))
             if not route or self.headers.get('Origin') not in origins:
                 self.reply(403);return
             methods=('POST',) if TICKET_ROUTE.fullmatch(self.path) else ('GET','HEAD')
             if self.headers.get('Access-Control-Request-Method') not in methods:
                 self.reply(405);return
-            self.reply(204,headers=(('Access-Control-Allow-Methods',', '.join(methods)),('Access-Control-Allow-Headers','Authorization, Range'),('Access-Control-Max-Age','300')))
+            self.reply(204,headers=(('Access-Control-Allow-Methods',', '.join(methods)),('Access-Control-Allow-Headers','Authorization, Range, X-CreaLab-Read-Grant' if signed else 'Authorization, Range'),('Access-Control-Max-Age','300')))
         def do_GET(self):self.serve(False)
         def do_HEAD(self):self.serve(True)
         def bearer(self):
             values=self.headers.get_all('Authorization',[])
             if len(values)!=1 or not values[0].startswith('Bearer ') or not 20<=len(values[0][7:])<=8192 or not JWT.fullmatch(values[0][7:]):
                 raise Denied(401)
-            return values[0][7:]
+            token=values[0][7:]
+            if not signed:return token
+            grants=self.headers.get_all('X-CreaLab-Read-Grant',[])
+            if len(grants)!=1 or not 50<=len(grants[0])<=2048 or not READ_GRANT.fullmatch(grants[0]):raise Denied(403)
+            return token,grants[0]
         def do_POST(self):
             route=TICKET_ROUTE.fullmatch(self.path)
             if tickets is None or authorize_metadata is None or not route:
@@ -123,7 +133,7 @@ def make_handler(authorize,read,origins=(),transfers=2,tickets=None,authorize_me
             if self.headers.get('Transfer-Encoding') or any(v!='0' for v in self.headers.get_all('Content-Length',[])):
                 self.reply(400);return
             media=MEDIA_ROUTE.fullmatch(self.path) if tickets is not None else None
-            route=ROUTE.fullmatch(self.path) or media
+            route=route_pattern.fullmatch(self.path) or media
             if not route:self.reply(404);return
             try:
                 token=tickets.redeem(route[1],route[2]) if media else self.bearer()
@@ -133,9 +143,9 @@ def make_handler(authorize,read,origins=(),transfers=2,tickets=None,authorize_me
                 self.reply(429,headers=(('Retry-After','5'),));return
             try:
                 try:
-                    ref=authorize(route[1],token)
+                    ref=authorize(route[1],*token) if signed else authorize(route[1],token)
                     size=ref['size']
-                    if type(size) is not int or not 0<size<=MAX:raise Denied(404)
+                    if type(size) is not int or not 0<size<=limit:raise Denied(404)
                     ranges=self.headers.get_all('Range',[])
                     try:
                         if len(ranges)>1:raise ValueError('duplicate range')

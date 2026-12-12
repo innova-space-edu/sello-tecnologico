@@ -1,12 +1,7 @@
-import { createClient } from '@supabase/supabase-js'
+import { createAdminSupabaseClient } from '@/lib/supabase-admin'
 import { createServerSupabaseClient } from '@/lib/supabase-server'
 import { NextRequest, NextResponse } from 'next/server'
 
-const supabaseAdmin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!,
-  { auth: { autoRefreshToken: false, persistSession: false } }
-)
 
 export async function POST(req: NextRequest) {
   try {
@@ -25,6 +20,7 @@ export async function POST(req: NextRequest) {
     if (!proyectoId) return NextResponse.json({ error: 'proyectoId requerido' }, { status: 400 })
 
     // Obtener la plantilla original
+    const supabaseAdmin = createAdminSupabaseClient()
     const { data: plantilla, error: errPlantilla } = await supabaseAdmin
       .from('projects')
       .select('*')
@@ -55,13 +51,13 @@ export async function POST(req: NextRequest) {
       .select('owner_id')
       .eq('plantilla_id', proyectoId)
 
-    const yaDistribuidosIds = new Set((yaDistribuidos ?? []).map((p: any) => p.owner_id))
+    const yaDistribuidosIds = new Set((yaDistribuidos ?? []).map((p) => p.owner_id))
 
     // Crear copia para cada miembro que aún no tenga una
     // Se propaga group_id si la plantilla ya pertenece a un grupo
     const nuevascopias = miembros
-      .filter((m: any) => !yaDistribuidosIds.has(m.user_id))
-      .map((m: any) => ({
+      .filter((m) => !yaDistribuidosIds.has(m.user_id))
+      .map((m) => ({
         title: plantilla.title,
         description: plantilla.description,
         status: 'Borrador',
@@ -131,7 +127,7 @@ export async function POST(req: NextRequest) {
       total_curso: miembros.length,
       ya_tenian: yaDistribuidosIds.size,
     })
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 })
+  } catch (err: unknown) {
+    return NextResponse.json({ error: err instanceof Error ? err.message : "Error interno" }, { status: 500 })
   }
 }

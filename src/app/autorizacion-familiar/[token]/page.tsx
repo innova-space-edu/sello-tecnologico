@@ -98,7 +98,7 @@ export default function FamilyAuthorizationForm() {
     <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-900">
       <div className="mx-auto max-w-3xl space-y-5">
         <header className="rounded-3xl bg-slate-900 p-6 text-white">
-          <p className="text-xs uppercase tracking-widest text-cyan-300">Innova Space Edu SpA · {PLATFORM === "eduai" ? "EDUAI" : "Sello Tecnológico"}</p>
+          <p className="text-xs uppercase tracking-widest text-cyan-300">Innova Space Edu SpA · Sello Tecnológico</p>
           <h1 className="mt-2 text-2xl font-bold">Autorización familiar de uso y tratamiento de datos</h1>
           <p className="mt-2 text-sm text-slate-200">Formulario individual y privado para madres, padres, representantes legales y quienes ejercen el cuidado personal de un menor.</p>
         </header>
