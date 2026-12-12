@@ -1,3 +1,4 @@
+import {LOCAL_DISK_GATEWAY,quotaEvidenceEnabled,localMediaPath} from '@/lib/innova-storage/local-pilot'
 import {NextResponse} from 'next/server'
 import {requireAdminSession,AdminAuthorizationError} from '@/lib/admin-auth'
 import {createAdminSupabaseClient} from '@/lib/supabase-admin'
@@ -9,11 +10,11 @@ export const dynamic='force-dynamic'
 const headers={'Cache-Control':'no-store'}
 const respond=(body:unknown,status=200)=>NextResponse.json(body,{status,headers})
 async function administrator(){
- const {user}=await requireAdminSession()
+ const {user,supabase}=await requireAdminSession()
  const db=createAdminSupabaseClient()
  const {data,error}=await db.from('profiles').select('role,blocked').eq('id',user.id).maybeSingle()
  if(error||data?.role!=='admin'||data.blocked)throw new AdminAuthorizationError('Acceso exclusivo de administración.',403)
- return {db,user}
+ return {db,user,supabase}
 }
 function failure(e:unknown){return e instanceof AdminAuthorizationError?respond({error:e.message},e.status):respond({error:'No se pudo completar la operación.'},503)}
 // Only a known object in the project's own evidence bucket is copied. Never fetch a user-provided URL.
@@ -34,9 +35,31 @@ function compatible(row:any){
  const mime=String(row.file_type||'').toLowerCase(),path=objectPath(row.file_url)
  return Boolean(path&&CREATIVE_MIMES[mime]&&Number.isSafeInteger(row.file_size)&&row.file_size>0&&row.file_size<=CREATIVE_MAX_BYTES)
 }
+// Only an administrator's verified session may request an existing private Dell file.
+async function dellToken(supabase:Awaited<ReturnType<typeof requireAdminSession>>['supabase']){
+ const {data:{session},error}=await supabase.auth.getSession()
+ if(error||!session?.access_token)throw new AdminAuthorizationError('Sesión no disponible.',401)
+ return session.access_token
+}
+async function dellPreview(row:any,token:string){
+ const r=await fetch(LOCAL_DISK_GATEWAY+'/v1/evidences/'+row.id+'/ticket',{method:'POST',headers:{Authorization:'Bearer '+token},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(20000)})
+ if(!r.ok)return null
+ const data=await r.json()
+ return localMediaPath(row.id,data.path)&&data.size_bytes===row.file_size&&data.mime_type===row.file_type&&data.expires_in===300?LOCAL_DISK_GATEWAY+data.path:null
+}
+async function dellCopy(row:any,token:string){
+ const r=await fetch(LOCAL_DISK_GATEWAY+'/v1/evidences/'+row.id+'/content',{headers:{Authorization:'Bearer '+token},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(120000)})
+ if(!r.ok||r.headers.get('content-type')!==row.file_type||Number(r.headers.get('content-length'))!==row.file_size||!r.body)return null
+ const reader=r.body.getReader(),parts:ArrayBuffer[]=[]
+ let total=0
+ try{
+  for(;;){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>row.file_size||total>CREATIVE_MAX_BYTES)return null;parts.push(new Uint8Array(value).buffer)}
+  return total===row.file_size?new Blob(parts,{type:row.file_type}):null
+ }finally{await reader.cancel().catch(()=>{})}
+}
 export async function GET(request:Request){
  try{
-  const {db}=await administrator()
+  const {db,supabase}=await administrator()
   const params=new URL(request.url).searchParams
   const previewId=params.get('preview')
   const batch=params.get('previews')
@@ -46,12 +69,22 @@ export async function GET(request:Request){
    const {data:rows,error}=await db.from('evidences').select(columns).in('id',ids)
    if(error)throw error
    const media=(rows??[]).filter(row=>compatible(row))
-   const paths=[...new Set(media.map(row=>objectPath(row.file_url)!))]
-   if(!paths.length)return respond({previews:{}})
-   const {data:links,error:signError}=await db.storage.from('evidencias').createSignedUrls(paths,300)
-   if(signError)throw signError
-   const byPath=new Map((links??[]).map(link=>[link.path,link.signedUrl]))
-   return respond({previews:Object.fromEntries(media.flatMap(row=>{const url=byPath.get(objectPath(row.file_url)!);return url?[[row.id,url]]:[]}))})
+   const legacy=media.filter(row=>!quotaEvidenceEnabled(row.id))
+   const paths=[...new Set(legacy.map(row=>objectPath(row.file_url)!))]
+   const previews:Record<string,string>={}
+   if(paths.length){
+    const {data:links,error:signError}=await db.storage.from('evidencias').createSignedUrls(paths,300)
+    if(signError)throw signError
+    const byPath=new Map((links??[]).map(link=>[link.path,link.signedUrl]))
+    for(const row of legacy){const url=byPath.get(objectPath(row.file_url)!);if(url)previews[row.id]=url}
+   }
+   const migrated=media.filter(row=>quotaEvidenceEnabled(row.id))
+   if(migrated.length){
+    const token=await dellToken(supabase)
+    // Sequential tickets respect the existing single-transfer broker and ticket quota.
+    for(const row of migrated){const url=await dellPreview(row,token);if(url)previews[row.id]=url}
+   }
+   return respond({previews})
   }
   if(previewId){
    if(!/^[0-9a-f-]{36}$/i.test(previewId))return respond({error:'Evidencia inválida.'},400)
@@ -80,7 +113,7 @@ export async function GET(request:Request){
 }
 export async function POST(request:Request){
  try{
-  const {db}=await administrator()
+  const {db,supabase}=await administrator()
   const body=await request.json().catch(()=>({}))
   if(typeof body.id!=='string'||!/^[0-9a-f-]{36}$/i.test(body.id)||body.rightsConfirmed!==true||body.authorshipConfirmed!==true)return respond({error:'Confirma la autoría y los derechos antes de incorporar la evidencia.'},400)
   const author=shortText(body.author,121)
@@ -96,8 +129,8 @@ export async function POST(request:Request){
   const {data:exists,error:lookupError}=await db.from('creative_space_works').select('id').eq('storage_path',path).maybeSingle()
   if(lookupError)throw lookupError
   if(exists)return respond({error:'Esta evidencia ya está incorporada. Edítala o recupérala desde la lista de obras.'},409)
-  const {data:file,error:downloadError}=await db.storage.from('evidencias').download(source)
-  if(downloadError||!file)return respond({error:'No se pudo recuperar el archivo original.'},404)
+  const file=quotaEvidenceEnabled(row.id)?await dellCopy(row,await dellToken(supabase)):(await db.storage.from('evidencias').download(source)).data
+  if(!file)return respond({error:'No se pudo recuperar el archivo original.'},404)
   if(file.size<=0||file.size>CREATIVE_MAX_BYTES||file.size!==row.file_size||(file.type&&file.type.split(';')[0]!==mime))return respond({error:'El archivo original no coincide con sus metadatos.'},400)
   const {error:uploadError}=await db.storage.from(CREATIVE_BUCKET).upload(path,file,{contentType:mime,upsert:false})
   if(uploadError)return respond({error:'No se pudo copiar la evidencia. Comprueba si ya existe.'},409)
