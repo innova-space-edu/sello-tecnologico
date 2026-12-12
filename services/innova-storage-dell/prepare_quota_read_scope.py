@@ -41,7 +41,12 @@ def expand(source):
     require(ast.dump(before)==ast.dump(after),"Unrelated code change")
     return candidate
 
-def command(*args): subprocess.run(args,check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=60)
+def command(*args):
+    result=subprocess.run(args,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=60)
+    require(result.returncode==0,"Command failed ("+str(result.returncode)+"): "+" ".join(args))
+
+def unit_state(unit):
+    return subprocess.check_output(["systemctl","show","-p","ActiveState","--value",unit],text=True,timeout=10).strip()
 
 def trusted(p):
     s=p.lstat()
@@ -63,13 +68,19 @@ def status(url,method="GET"):
     except urllib.error.HTTPError as e:return e.code
     except OSError:return 0
 
-def health():
+def health(require_broker=False):
     base="http://127.0.0.1:8793/v1/evidences/"
     for _ in range(20):
         if status(base+OLD[0]+"/content")==401:break
         time.sleep(.5)
     else:raise RuntimeError("Existing reader not ready")
-    for unit in (SOCKET,BROKER,HTTP):command("systemctl","is-active","--quiet",unit)
+    # Socket-activated broker can legitimately be inactive until authenticated traffic.
+    for unit in (SOCKET,HTTP):
+        state=unit_state(unit)
+        require(state=="active",unit+": "+state)
+    broker_state=unit_state(BROKER)
+    print("Reader states: socket=active http=active broker="+broker_state,flush=True)
+    require(broker_state in (("active",) if require_broker else ("active","inactive")),BROKER+": "+broker_state)
     listeners=subprocess.check_output(["ss","-H","-lnt","sport = :8793"],text=True).splitlines()
     require(len(listeners)==1 and listeners[0].split()[3]=="127.0.0.1:8793","Reader not loopback-only")
     for eid in OLD+NEW:
@@ -96,7 +107,9 @@ def main():
     for name in ("local_read_auth.py","local_broker.py","local_http.py","local_tickets.py","local_catalog.py","launch.py"):trusted(ROOT/name)
     with open("/run/lock/crealab-quota-read-scope.lock","a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
+        print("=== PRECHECK ===",flush=True)
         health()
+        was_active=unit_state(BROKER)=="active"
         check_registry()
         original=RUNTIME.read_bytes()
         if scope(original.decode())[1]==set(OLD+NEW):
@@ -115,7 +128,7 @@ def main():
             atomic(candidate,info.st_mode)
             require(digest(RUNTIME.read_bytes())==digest(candidate),"Installation integrity failed")
             command("systemctl","start",BROKER,HTTP)
-            health()
+            health(require_broker=True)
             check_registry()
         except BaseException:
             try:
@@ -123,7 +136,9 @@ def main():
                     command("systemctl","stop",HTTP,BROKER)
                     atomic(original,info.st_mode)
                     require(RUNTIME.read_bytes()==original,"Rollback integrity failed")
-                command("systemctl","start",BROKER,HTTP)
+                if was_active:command("systemctl","start",BROKER)
+                command("systemctl","start",HTTP)
+                health(require_broker=was_active)
                 print("Rollback: original reader restored",flush=True)
             except Exception:print("CRITICAL: inspect reader services; backup "+str(backup),file=sys.stderr)
             raise
