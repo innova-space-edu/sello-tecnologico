@@ -1,5 +1,6 @@
 'use client'
 import { createClient } from '@/lib/supabase'
+import { privateFileEnabled } from '@/lib/innova-storage/local-pilot'
 import { authorizeDellEvidenceDownload } from '@/lib/innova-storage/dell-client'
 import Sidebar from '@/components/Sidebar'
 import Link from 'next/link'
@@ -52,11 +53,7 @@ export default function EvidenciaDetallePage() {
   const [privateFileUrl, setPrivateFileUrl] = useState<string | null>(null)
   const [privateFileError, setPrivateFileError] = useState('')
   const [privateFileBusy, setPrivateFileBusy] = useState(false)
-  const privatePilotEnabled = Boolean(ev?.id &&
-    process.env.NEXT_PUBLIC_INNOVA_STORAGE_DELL_ENABLED === 'true' &&
-    [process.env.NEXT_PUBLIC_INNOVA_STORAGE_DELL_PILOT_EVIDENCE_ID || '',
-      ...(process.env.NEXT_PUBLIC_INNOVA_STORAGE_DELL_EVIDENCE_IDS || '').split(',')]
-      .some(value => value.trim() === ev.id))
+  const privatePilotEnabled = Boolean(ev?.id && privateFileEnabled(ev.id,ev.file_url))
   const displayFileUrl = privatePilotEnabled ? privateFileUrl : ev?.file_url
 
   const requestPrivateFile = async (): Promise<string | null> => {

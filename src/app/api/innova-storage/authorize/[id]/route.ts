@@ -1,5 +1,5 @@
 // Authorization only. File bytes never pass through Vercel.
-import { LOCAL_DISK_GATEWAY, LOCAL_DISK_IDS, localMediaPath } from '@/lib/innova-storage/local-pilot'
+import { LOCAL_DISK_GATEWAY, LOCAL_DISK_IDS, QUOTA_NINE_IDS, privateEvidenceEnabled, localMediaPath } from '@/lib/innova-storage/local-pilot'
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 const GATEWAY = 'https://storage-api.innova-space-edu.cl'
@@ -34,15 +34,14 @@ async function hasEmptyBody(request: Request): Promise<boolean> {
 }
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const allowed = [process.env.NEXT_PUBLIC_INNOVA_STORAGE_DELL_PILOT_EVIDENCE_ID || '',
-    ...(process.env.NEXT_PUBLIC_INNOVA_STORAGE_DELL_EVIDENCE_IDS || '').split(',')].map(s => s.trim())
   if (process.env.NEXT_PUBLIC_INNOVA_STORAGE_DELL_ENABLED !== 'true' ||
       process.env.NEXT_PUBLIC_INNOVA_STORAGE_DELL_URL !== GATEWAY ||
-      !UUID.test(id) || !allowed.includes(id)) return reply(404, { error: 'No disponible' })
+      !UUID.test(id) || !privateEvidenceEnabled(id)) return reply(404, { error: 'No disponible' })
   const auth = request.headers.get('authorization') || ''
   if (!/^Bearer [A-Za-z0-9_.-]{20,8192}$/.test(auth)) return reply(401, { error: 'No autorizado' })
   if (!(await hasEmptyBody(request)))
     return reply(413, { error: 'Cuerpo no permitido' })
+  if (QUOTA_NINE_IDS.has(id) && process.env.INNOVA_STORAGE_LOCAL_PILOT_ENABLED !== 'true') return reply(503, { error: 'Lector Dell no disponible' })
   try {
     if (process.env.INNOVA_STORAGE_LOCAL_PILOT_ENABLED === 'true' && LOCAL_DISK_IDS.has(id)) {
       // Only the short-lived capability crosses Vercel, never the file bytes.
