@@ -1,3 +1,4 @@
+import { evidenceFileHref } from '@/lib/innova-storage/local-pilot'
 import { NextResponse } from 'next/server'
 import { createServerSupabaseClient } from '@/lib/supabase-server'
 import { createAdminSupabaseClient } from '@/lib/supabase-admin'
@@ -75,7 +76,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       kind: 'evidence',
       title: evidence.title,
       description: evidence.description,
-      url: evidence.file_url,
+      url: evidenceFileHref(evidence.id, evidence.file_url),
       mimeType: evidence.file_type,
       metadata: { type: evidence.type, stage: evidence.evidencia_tipo, createdAt: evidence.created_at },
     })
