@@ -113,7 +113,9 @@ def table_url(table,query):
     return BASE+"/rest/v1/"+table+"?"+urllib.parse.urlencode(query)
 def registry_url(enabled=None):
     query={"select":"evidence_id,source_key,size_bytes,sha256,enabled,mime_type,legacy_url,project_id,created_by","evidence_id":"in.("+",".join(row[0] for row in ROWS)+")","limit":"10"}
-    if enabled is not None:query["enabled"]="eq."+str(enabled).lower()
+    if enabled is not None:
+        query.pop("limit")  # Exact ID filter; avoid PostgREST limited-update semantics.
+        query["enabled"]="eq."+str(enabled).lower()
     return table_url("innova_r2_evidence_registry",query)
 def registry(c):
     rows=json_request(registry_url(),{"apikey":c["secret_key"]})
