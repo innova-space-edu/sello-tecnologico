@@ -17,7 +17,7 @@ export function privateEvidenceEnabled(id: string) {
       .some(value => value.trim() === id)
 }
 export function evidenceFileHref(id: string, legacy: string | null | undefined) {
-  return legacy && privateEvidenceEnabled(id) ? '/evidencias/' + id : legacy
+  return legacy && quotaEvidenceEnabled(id) ? '/evidencias/' + id : legacy
 }
 export function localMediaPath(id: string, path: unknown): path is string {
   if (!LOCAL_DISK_IDS.has(id) || typeof path !== 'string') return false
