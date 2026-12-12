@@ -1,4 +1,4 @@
-import {LOCAL_DISK_GATEWAY,quotaEvidenceEnabled,localMediaPath} from '@/lib/innova-storage/local-pilot'
+import {LOCAL_DISK_GATEWAY,quotaOriginalEnabled,localMediaPath} from '@/lib/innova-storage/local-pilot'
 import {NextResponse} from 'next/server'
 import {requireAdminSession,AdminAuthorizationError} from '@/lib/admin-auth'
 import {createAdminSupabaseClient} from '@/lib/supabase-admin'
@@ -69,7 +69,7 @@ export async function GET(request:Request){
    const {data:rows,error}=await db.from('evidences').select(columns).in('id',ids)
    if(error)throw error
    const media=(rows??[]).filter(row=>compatible(row))
-   const legacy=media.filter(row=>!quotaEvidenceEnabled(row.id))
+   const legacy=media.filter(row=>!quotaOriginalEnabled(row.id,row.file_url))
    const paths=[...new Set(legacy.map(row=>objectPath(row.file_url)!))]
    const previews:Record<string,string>={}
    if(paths.length){
@@ -78,7 +78,7 @@ export async function GET(request:Request){
     const byPath=new Map((links??[]).map(link=>[link.path,link.signedUrl]))
     for(const row of legacy){const url=byPath.get(objectPath(row.file_url)!);if(url)previews[row.id]=url}
    }
-   const migrated=media.filter(row=>quotaEvidenceEnabled(row.id))
+   const migrated=media.filter(row=>quotaOriginalEnabled(row.id,row.file_url))
    if(migrated.length){
     const token=await dellToken(supabase)
     // Sequential tickets respect the existing single-transfer broker and ticket quota.
@@ -129,7 +129,7 @@ export async function POST(request:Request){
   const {data:exists,error:lookupError}=await db.from('creative_space_works').select('id').eq('storage_path',path).maybeSingle()
   if(lookupError)throw lookupError
   if(exists)return respond({error:'Esta evidencia ya está incorporada. Edítala o recupérala desde la lista de obras.'},409)
-  const file=quotaEvidenceEnabled(row.id)?await dellCopy(row,await dellToken(supabase)):(await db.storage.from('evidencias').download(source)).data
+  const file=quotaOriginalEnabled(row.id,row.file_url)?await dellCopy(row,await dellToken(supabase)):(await db.storage.from('evidencias').download(source)).data
   if(!file)return respond({error:'No se pudo recuperar el archivo original.'},404)
   if(file.size<=0||file.size>CREATIVE_MAX_BYTES||file.size!==row.file_size||(file.type&&file.type.split(';')[0]!==mime))return respond({error:'El archivo original no coincide con sus metadatos.'},400)
   const {error:uploadError}=await db.storage.from(CREATIVE_BUCKET).upload(path,file,{contentType:mime,upsert:false})
