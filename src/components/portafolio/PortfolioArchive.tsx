@@ -1,6 +1,8 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { quotaOriginalEnabled } from '@/lib/innova-storage/local-pilot'
+import { authorizeDellEvidenceDownload } from '@/lib/innova-storage/dell-client'
 import PortfolioValue from '@/components/portafolio/PortfolioValue'
 import { ARCHIVE_CATEGORIES } from '@/lib/portfolio-archive-categories'
 
@@ -10,7 +12,7 @@ type ArchiveItem = {
   source_deleted_at: string | null; capture_count: number;
   attachment_refs?: Record<string, string | null> | null
 }
-type ArchiveDetail = ArchiveItem & { snapshot: Record<string, unknown> }
+type ArchiveDetail = ArchiveItem & { source_id:string; snapshot: Record<string, unknown> }
 type ArchivePage = {
   items: ArchiveItem[]; total: number; page: number; pageSize: number; hasMore: boolean
 }
@@ -31,6 +33,22 @@ export default function PortfolioArchive({ ownerId }: { ownerId?: string }) {
   const [error, setError] = useState('')
   const [detail, setDetail] = useState<ArchiveDetail | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
+  const [fileBusy,setFileBusy]=useState(false)
+  const archivedDell=Boolean(detail?.source_table==='evidences'&&quotaOriginalEnabled(detail.source_id,detail.snapshot.file_url))
+  async function openArchivedFile(){
+    if(!detail||!archivedDell)return
+    setFileBusy(true);setError('')
+    try{
+      const data=await authorizeDellEvidenceDownload(detail.source_id)
+      if(!data?.url)throw Error('Archivo histórico no disponible')
+      const a=document.createElement('a');a.href=data.url;a.target='_blank';a.rel='noopener noreferrer';a.click()
+    }catch{setError('No se pudo autorizar el archivo histórico.')}
+    finally{setFileBusy(false)}
+  }
+  function withoutLegacy(value:Record<string,unknown>){
+    if(!archivedDell)return value
+    return Object.fromEntries(Object.entries(value).filter(([k,v])=>k!=='file_url'&&v!==detail?.snapshot.file_url))
+  }
 
   useEffect(() => {
     const delay = setTimeout(() => { setPage(0); setSearch(searchInput.trim()) }, 350)
@@ -144,12 +162,13 @@ export default function PortfolioArchive({ ownerId }: { ownerId?: string }) {
         <div className="mt-5 max-h-[65vh] space-y-5 overflow-y-auto">
           <div>
             <h3 className="mb-3 text-sm font-black text-blue-950">Contenido conservado</h3>
-            <PortfolioValue value={detail.snapshot} />
+            <PortfolioValue value={withoutLegacy(detail.snapshot)} />
+            {archivedDell&&<button type="button" disabled={fileBusy} onClick={()=>void openArchivedFile()} className="rounded-lg bg-violet-700 px-3 py-2 text-sm text-white">{fileBusy?'Autorizando…':'Abrir vídeo histórico desde Dell'}</button>}
           </div>
           {detail.attachment_refs && Object.values(detail.attachment_refs).some(Boolean) &&
             <div className="rounded-xl border border-amber-100 bg-amber-50 p-4">
               <h3 className="mb-2 text-sm font-bold text-amber-950">Referencias de archivos originales</h3>
-              <PortfolioValue value={detail.attachment_refs} />
+              <PortfolioValue value={withoutLegacy(detail.attachment_refs)} />
               <p className="mt-2 text-xs text-amber-900">Estos enlaces y rutas no constituyen por sí mismos una copia independiente del archivo.</p>
             </div>}
         </div>
