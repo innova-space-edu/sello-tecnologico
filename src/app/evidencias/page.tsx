@@ -1,5 +1,6 @@
 'use client'
 
+import { privateEvidenceEnabled } from '@/lib/innova-storage/local-pilot'
 import { createClient } from '@/lib/supabase'
 import Sidebar from '@/components/Sidebar'
 import Link from 'next/link'
@@ -99,10 +100,7 @@ function usuarioEmailDe(ev: any): string {
 }
 
 function evidenciaMigrada(id: string): boolean {
-  return process.env.NEXT_PUBLIC_INNOVA_STORAGE_DELL_ENABLED === 'true' &&
-    [process.env.NEXT_PUBLIC_INNOVA_STORAGE_DELL_PILOT_EVIDENCE_ID || '',
-      ...(process.env.NEXT_PUBLIC_INNOVA_STORAGE_DELL_EVIDENCE_IDS || '').split(',')]
-      .some(value => value.trim() === id)
+  return privateEvidenceEnabled(id)
 }
 
 function esImagen(ev: any): boolean {
