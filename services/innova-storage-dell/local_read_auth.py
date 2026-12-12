@@ -90,7 +90,14 @@ def authorize(evidence_id,token,public_key,secret_key,fetch=request_json):
              'select':'source_table,source_id,owner_id,snapshot','limit':'2'}))
         snapshot=archive.get('snapshot')
         if archive.get('source_table')!='evidences' or archive.get('source_id')!=evidence_id or archive.get('owner_id')!=registry.get('created_by') or not isinstance(snapshot,dict):raise Denied(404)
-        if any(snapshot.get(a)!=registry.get(b) for a,b in (('file_url','legacy_url'),('file_size','size_bytes'),('file_type','mime_type'))):raise Denied(404)
+        # The existing archive trigger keeps one latest snapshot, so a later
+        # replacement may update its URL. The original is pinned by the nine
+        # audited key/size/hash tuples and the service-only registry; only the
+        # original archive owner or admin may recover it.
+        if snapshot.get('file_url')==registry.get('legacy_url'):
+            if any(snapshot.get(a)!=registry.get(b) for a,b in (('file_size','size_bytes'),('file_type','mime_type'))):raise Denied(404)
+        elif not isinstance(snapshot.get('file_url'),str) or not snapshot['file_url']:
+            raise Denied(404)
     size=registry.get('size_bytes')
     mime=registry.get('mime_type')
     if type(size) is not int or not 0<size<=MAX or not sha_ok(registry.get('sha256')) or not isinstance(mime,str) or len(mime)>128:
