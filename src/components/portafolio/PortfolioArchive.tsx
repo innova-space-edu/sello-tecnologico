@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { quotaOriginalEnabled } from '@/lib/innova-storage/local-pilot'
+import { quotaEvidenceEnabled, quotaOriginalEnabled } from '@/lib/innova-storage/local-pilot'
 import { authorizeDellEvidenceDownload } from '@/lib/innova-storage/dell-client'
 import PortfolioValue from '@/components/portafolio/PortfolioValue'
 import { ARCHIVE_CATEGORIES } from '@/lib/portfolio-archive-categories'
@@ -34,7 +34,8 @@ export default function PortfolioArchive({ ownerId }: { ownerId?: string }) {
   const [detail, setDetail] = useState<ArchiveDetail | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [fileBusy,setFileBusy]=useState(false)
-  const archivedDell=Boolean(detail?.source_table==='evidences'&&quotaOriginalEnabled(detail.source_id,detail.snapshot.file_url))
+  const archivedDell=Boolean(detail?.source_table==='evidences'&&quotaEvidenceEnabled(detail.source_id))
+  const isOriginal=Boolean(detail&&archivedDell&&quotaOriginalEnabled(detail.source_id,detail.snapshot.file_url))
   async function openArchivedFile(){
     if(!detail||!archivedDell)return
     setFileBusy(true);setError('')
@@ -46,7 +47,7 @@ export default function PortfolioArchive({ ownerId }: { ownerId?: string }) {
     finally{setFileBusy(false)}
   }
   function withoutLegacy(value:Record<string,unknown>){
-    if(!archivedDell)return value
+    if(!isOriginal)return value
     return Object.fromEntries(Object.entries(value).filter(([k,v])=>k!=='file_url'&&v!==detail?.snapshot.file_url))
   }
 
@@ -163,7 +164,7 @@ export default function PortfolioArchive({ ownerId }: { ownerId?: string }) {
           <div>
             <h3 className="mb-3 text-sm font-black text-blue-950">Contenido conservado</h3>
             <PortfolioValue value={withoutLegacy(detail.snapshot)} />
-            {archivedDell&&<button type="button" disabled={fileBusy} onClick={()=>void openArchivedFile()} className="rounded-lg bg-violet-700 px-3 py-2 text-sm text-white">{fileBusy?'Autorizando…':'Abrir vídeo histórico desde Dell'}</button>}
+            {archivedDell&&<button type="button" disabled={fileBusy} onClick={()=>void openArchivedFile()} className="rounded-lg bg-violet-700 px-3 py-2 text-sm text-white">{fileBusy?'Autorizando…':'Abrir vídeo original respaldado en Dell'}</button>}
           </div>
           {detail.attachment_refs && Object.values(detail.attachment_refs).some(Boolean) &&
             <div className="rounded-xl border border-amber-100 bg-amber-50 p-4">
