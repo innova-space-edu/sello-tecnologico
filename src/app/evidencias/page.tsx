@@ -1,6 +1,6 @@
 'use client'
 
-import { privateEvidenceEnabled } from '@/lib/innova-storage/local-pilot'
+import { privateFileEnabled } from '@/lib/innova-storage/local-pilot'
 import { createClient } from '@/lib/supabase'
 import Sidebar from '@/components/Sidebar'
 import Link from 'next/link'
@@ -99,12 +99,12 @@ function usuarioEmailDe(ev: any): string {
   return String(ev.profiles?.email ?? '').trim()
 }
 
-function evidenciaMigrada(id: string): boolean {
-  return privateEvidenceEnabled(id)
+function evidenciaMigrada(id: string, url:unknown): boolean {
+  return privateFileEnabled(id,url)
 }
 
 function esImagen(ev: any): boolean {
-  return !evidenciaMigrada(ev.id) && Boolean(ev.file_url) && (ev.file_type?.startsWith('image/') || ev.type === 'foto')
+  return !evidenciaMigrada(ev.id,ev.file_url) && Boolean(ev.file_url) && (ev.file_type?.startsWith('image/') || ev.type === 'foto')
 }
 
 function rankNivel(nivel: string): number {
@@ -359,7 +359,7 @@ export default function EvidenciasPage() {
 
           <div className="flex gap-1 shrink-0">
             <Link href={`/evidencias/${ev.id}`} title="Ver" className="p-2 rounded-lg text-blue-700 hover:bg-blue-50">👁️</Link>
-            {ev.file_url && (evidenciaMigrada(ev.id)
+            {ev.file_url && (evidenciaMigrada(ev.id,ev.file_url)
               ? <Link href={`/evidencias/${ev.id}`} title="Abrir archivo privado" className="p-2 rounded-lg text-emerald-700 hover:bg-emerald-50">⬇️</Link>
               : <a href={ev.file_url} target="_blank" rel="noopener noreferrer" title="Abrir archivo" className="p-2 rounded-lg text-emerald-700 hover:bg-emerald-50">⬇️</a>)}
             {(ev.created_by === userId || !esEstudiante) && <Link href={`/evidencias/${ev.id}/editar`} title="Editar" className="p-2 rounded-lg text-slate-600 hover:bg-slate-100">✏️</Link>}
